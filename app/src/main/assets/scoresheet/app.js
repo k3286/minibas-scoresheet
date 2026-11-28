@@ -9,7 +9,7 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.65';
+var APP_VERSION = '1.66';
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -180,6 +180,18 @@ function bindInfo() {
     el.value = S.game[pair[1]] || '';
     el.oninput = function () { S.game[pair[1]] = el.value; save(); };
   });
+  var gDateEl = document.getElementById('gDate');
+  var gDateText = document.getElementById('gDateText');
+  if (gDateEl && gDateText) {
+    gDateText.value = S.game.date ? S.game.date.replace(/-/g, '/') : '';
+    gDateEl.onchange = function () {
+      S.game.date = gDateEl.value; save();
+      gDateText.value = gDateEl.value ? gDateEl.value.replace(/-/g, '/') : '';
+    };
+    gDateText.onclick = function () {
+      try { gDateEl.showPicker(); } catch (e) { gDateEl.focus(); gDateEl.click(); }
+    };
+  }
   var c3 = document.getElementById('gUse3pt');
   c3.checked = !!S.game.use3pt;
   c3.onchange = function () { S.game.use3pt = c3.checked; save(); renderRecord(); };
