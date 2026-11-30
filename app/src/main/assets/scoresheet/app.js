@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.67';
-var APP_VERSION_CODE = 71;
+var APP_VERSION = '1.68';
+var APP_VERSION_CODE = 72;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -58,7 +58,7 @@ function defaultState() {
     game: {
       tournament: '', date: '', time: '', venue: '', gameNo: '', endTime: '',
       crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '',
-      use3pt: false, finished: false
+      use3pt: false, finished: false, qLen: 6
     },
     teams: { A: emptyTeam('白'), B: emptyTeam('青') },
     quarter: '1',
@@ -151,6 +151,15 @@ function totalScore(team) {
   return S.events.filter(function (e) { return e.team === team; })
     .reduce(function (a, e) { return a + e.pts; }, 0);
 }
+/* クォーターの長さ（分）。設定は 5/6/8/10 のみ。旧データ（未保存）は 6分として扱う */
+function quarterLen() {
+  var n = Number(S.game && S.game.qLen);
+  return [5, 6, 8, 10].indexOf(n) !== -1 ? n : 6;
+}
+/* タイムアウト経過分の上限：通常Qはクォーターの長さ、延長は3分 */
+function toMaxMinute(q) {
+  return q === 'OT' ? 3 : quarterLen();
+}
 function playerFouls(team, idx) {
   return S.fouls.filter(function (f) { return f.team === team && f.who === idx; });
 }
@@ -165,8 +174,46 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
     if (b.dataset.tab === 'sheet') renderSheet();
     if (b.dataset.tab === 'record') renderRecord();
     if (b.dataset.tab === 'fix') renderFix();
+    /* タブを切り替えたら先頭から表示する（長いタブの途中位置を引き継がない） */
+    window.scrollTo(0, 0);
   });
 });
+
+/* ---------- 試合終了（試合情報タブとシートタブで共用） ----------
+   「試合終了」チェックと「試合終了時間」は両タブに複置され、状態は
+   S.game.finished / S.game.endTime の1か所だけが正。ON/OFF の処理は
+   setFinished() の1経路に統一し、両タブの表示は syncFinishControls() で揃える。 */
+function syncFinishControls() {
+  var cf = document.getElementById('gFinished');
+  if (cf) cf.checked = !!S.game.finished;
+  var sf = document.getElementById('sFinished');
+  if (sf) sf.checked = !!S.game.finished;
+  var ge = document.getElementById('gEndTime');
+  if (ge && ge.value !== (S.game.endTime || '')) ge.value = S.game.endTime || '';
+  var se = document.getElementById('sEndTime');
+  if (se && se.value !== (S.game.endTime || '')) se.value = S.game.endTime || '';
+}
+/* 試合終了の ON/OFF。確認でキャンセルされたら状態は変えず false を返す */
+function setFinished(checked) {
+  if (checked) {
+    /* 同点のままの試合終了はあり得ない（延長が必要）ので確認する（警告のみ） */
+    if (totalScore('A') === totalScore('B')) {
+      if (!confirm('同点です。ミニバスでは延長が必要です。\nこのまま試合終了にしますか？')) return false;
+    }
+    /* 未入力の項目があれば知らせる（警告のみ。進めることはできる） */
+    var missing = [];
+    if (!S.game.date) missing.push('日付');
+    if (!trimStr(S.teams.A.name)) missing.push('チームAの名前');
+    if (!trimStr(S.teams.B.name)) missing.push('チームBの名前');
+    if (!S.game.endTime) missing.push('試合終了時間');
+    if (missing.length && !confirm('次の項目が未入力です：' + missing.join('・') + '\nこのまま試合終了にしますか？')) return false;
+  }
+  S.game.finished = checked; save(); renderSheet();
+  /* 試合終了にしたら、その時点のデータを自動バックアップする（v29） */
+  if (checked && typeof runAutoBackup === 'function') runAutoBackup();
+  syncFinishControls();
+  return true;
+}
 
 /* ---------- 試合情報 ---------- */
 var INFO_FIELDS = [
@@ -179,7 +226,14 @@ function bindInfo() {
   INFO_FIELDS.forEach(function (pair) {
     var el = document.getElementById(pair[0]);
     el.value = S.game[pair[1]] || '';
-    el.oninput = function () { S.game[pair[1]] = el.value; save(); };
+    el.oninput = function () {
+      S.game[pair[1]] = el.value; save();
+      /* 試合終了時間はシートタブにも複置されているので、そちらにも反映する */
+      if (pair[0] === 'gEndTime') {
+        var se = document.getElementById('sEndTime');
+        if (se) se.value = el.value;
+      }
+    };
   });
   var gDateEl = document.getElementById('gDate');
   var gDateText = document.getElementById('gDateText');
@@ -198,15 +252,26 @@ function bindInfo() {
   c3.onchange = function () { S.game.use3pt = c3.checked; save(); renderRecord(); };
   var cf = document.getElementById('gFinished');
   cf.checked = !!S.game.finished;
-  cf.onchange = function () {
-    /* 同点のままの試合終了はあり得ない（延長が必要）ので確認する（警告のみ） */
-    if (cf.checked && totalScore('A') === totalScore('B')) {
-      if (!confirm('同点です。ミニバスでは延長が必要です。\nこのまま試合終了にしますか？')) { cf.checked = false; return; }
-    }
-    S.game.finished = cf.checked; save(); renderSheet();
-    /* 試合終了にしたら、その時点のデータを自動バックアップする（v29） */
-    if (cf.checked && typeof runAutoBackup === 'function') runAutoBackup();
-  };
+  cf.onchange = function () { setFinished(cf.checked); syncFinishControls(); };
+  var cq = document.getElementById('gQLen');
+  if (cq) {
+    cq.value = String(quarterLen());
+    cq.onchange = function () { S.game.qLen = Number(cq.value); save(); };
+  }
+  /* シートタブ側の複置コントロール（試合終了・試合終了時間）も配線し、表示を揃える */
+  var sf = document.getElementById('sFinished');
+  if (sf) {
+    sf.onchange = function () { setFinished(sf.checked); syncFinishControls(); };
+  }
+  var se2 = document.getElementById('sEndTime');
+  if (se2) {
+    se2.oninput = function () {
+      S.game.endTime = se2.value; save();
+      var ge = document.getElementById('gEndTime');
+      if (ge) ge.value = se2.value;
+    };
+  }
+  syncFinishControls();
   closeHistLists();
 }
 
@@ -305,6 +370,7 @@ function renderRoster() {
       '<button type="button" class="mic-btn" title="音声入力">🎤</button>' +
       '<input class="tcolor" data-team="' + t + '" data-field="color" value="' + esc(team.color) + '" placeholder="ユニフォーム色（例：白）">' +
       '</div>' +
+      (t === 'A' ? '<p class="hint">※チームAのユニフォーム色は、スコアシートの様式に（白）が印刷されています。</p>' : '') +
       '<div class="row"><button type="button" class="ocr-open" data-ocr-team="' + t + '">📷 メンバー表を取り込む</button></div>' +
       '<div class="row"><button type="button" class="roster-save" data-roster-save="' + t + '">💾 この名簿を保存</button>' +
       '<button type="button" class="roster-load" data-roster-load="' + t + '">📂 名簿を呼び出す</button></div>' +
@@ -436,6 +502,44 @@ document.getElementById('rosterModalCancel').addEventListener('click', function 
 });
 
 /* ---------- 記録 ---------- */
+/* Q3へ入る直前の出場人数チェック（Q1・Q2の出場で数える）。
+   Q3終了までの出場条件（登録10人以上なら10人、それ未満なら全員）をまだ満たして
+   いないチームがあれば早めに警告する（警告のみ）。Q3の先発選択で未出場の選手を
+   入れてもらうための知らせ。進めてよければ true を返す */
+function checkLineupBeforeQ3() {
+  var short3 = [];
+  ['A', 'B'].forEach(function (t) {
+    var reg = registeredList(t);
+    if (!reg.length) return;
+    var target = Math.min(10, reg.length);
+    var played = 0;
+    reg.forEach(function (x) {
+      var pp = S.participation[t][x.i] || {};
+      if (pp['1'] || pp['2']) played++;
+    });
+    if (played < target) short3.push('チーム' + t + '（' + (S.teams[t].name || '未入力') + '）：出場 ' + played + '人／あと' + (target - played) + '人');
+  });
+  if (short3.length && !confirm('ミニバスでは、Q3が終わるまでに' + '全員（登録10人以上のチームは10人以上）の出場が必要です。\n' + short3.join('\n') + '\n3Qで未出場の選手を出場させてください。\nこのままQ3に進みますか？')) return false;
+  return true;
+}
+/* Q4へ入る直前の出場人数チェック（Q1〜Q3の出場で数える）。
+   ミニバスでは Q3 が終わるまでに登録10人以上のチームは10人以上の出場が必要。
+   満たしていないチームがあれば警告する（警告のみ）。進めてよければ true を返す */
+function checkLineupBeforeQ4() {
+  var short = [];
+  ['A', 'B'].forEach(function (t) {
+    var reg = registeredList(t);
+    if (reg.length < 10) return;
+    var played = 0;
+    reg.forEach(function (x) {
+      var pp = S.participation[t][x.i] || {};
+      if (pp['1'] || pp['2'] || pp['3']) played++;
+    });
+    if (played < 10) short.push('チーム' + t + '（' + (S.teams[t].name || '未入力') + '）：出場 ' + played + '人');
+  });
+  if (short.length && !confirm('ミニバスでは、Q3が終わるまでに10人以上の出場が必要です。\n' + short.join('\n') + '\nこのままQ4に進みますか？')) return false;
+  return true;
+}
 document.getElementById('quarterBtns').addEventListener('click', function (e) {
   var b = e.target.closest('button[data-q]');
   if (!b) return;
@@ -444,39 +548,15 @@ document.getElementById('quarterBtns').addEventListener('click', function (e) {
     /* 前のQに得点が入っている状態で先のQへ進むときだけ、スコア確認を出す */
     var ORDER = { '1': 1, '2': 2, '3': 3, '4': 4, 'OT': 5 };
     var cur = S.quarter;
-    /* Q3→Q4: ミニバスでは Q3 が終わるまでに登録10人以上のチームは
-       10人以上の出場が必要。満たしていないチームがあれば警告する（警告のみ） */
-    if (cur === '3' && b.dataset.q === '4') {
-      var short = [];
-      ['A', 'B'].forEach(function (t) {
-        var reg = registeredList(t);
-        if (reg.length < 10) return;
-        var played = 0;
-        reg.forEach(function (x) {
-          var pp = S.participation[t][x.i] || {};
-          if (pp['1'] || pp['2'] || pp['3']) played++;
-        });
-        if (played < 10) short.push('チーム' + t + '（' + (S.teams[t].name || '未入力') + '）：出場 ' + played + '人');
-      });
-      if (short.length && !confirm('ミニバスでは、Q3が終わるまでに10人以上の出場が必要です。\n' + short.join('\n') + '\nこのままQ4に進みますか？')) return;
-    }
-    /* Q2→Q3: Q3に入る時点で、Q3終了までの出場条件（登録10人以上なら10人、
-       それ未満なら全員）をまだ満たしていないチームがあれば早めに警告する（警告のみ）。
-       Q3の先発選択で未出場の選手を入れてもらうための知らせ */
-    if (cur === '2' && b.dataset.q === '3') {
-      var short3 = [];
-      ['A', 'B'].forEach(function (t) {
-        var reg = registeredList(t);
-        if (!reg.length) return;
-        var target = Math.min(10, reg.length);
-        var played = 0;
-        reg.forEach(function (x) {
-          var pp = S.participation[t][x.i] || {};
-          if (pp['1'] || pp['2']) played++;
-        });
-        if (played < target) short3.push('チーム' + t + '（' + (S.teams[t].name || '未入力') + '）：出場 ' + played + '人／あと' + (target - played) + '人');
-      });
-      if (short3.length && !confirm('ミニバスでは、Q3が終わるまでに' + '全員（登録10人以上のチームは10人以上）の出場が必要です。\n' + short3.join('\n') + '\n3Qで未出場の選手を出場させてください。\nこのままQ3に進みますか？')) return;
+    /* 前へ進むときは、途中の境界も含めて順に出場人数の警告を評価する
+       （例：Q2→Q4 のジャンプでも、Q3入り・Q4入りの両方の警告を通す） */
+    if (ORDER[b.dataset.q] > ORDER[cur]) {
+      var orderSeq = ['1', '2', '3', '4', 'OT'];
+      for (var k = ORDER[cur] + 1; k <= ORDER[b.dataset.q]; k++) {
+        var intoQ = orderSeq[k - 1];
+        if (intoQ === '3' && !checkLineupBeforeQ3()) return;
+        if (intoQ === '4' && !checkLineupBeforeQ4()) return;
+      }
     }
     var curHasEvents = S.events.some(function (ev) { return ev.q === cur; });
     if (ORDER[b.dataset.q] > ORDER[cur] && curHasEvents) {
@@ -691,6 +771,19 @@ document.getElementById('btnLineup').addEventListener('click', function () {
   openLineup(S.quarter);
 });
 
+/* 記録タブの「説明」トグル：音声コマンド例などの説明文は初期状態では
+   折りたたみ、選手行が最初の画面に入るようにする */
+var btnRecordHelp = document.getElementById('btnRecordHelp');
+if (btnRecordHelp) {
+  btnRecordHelp.addEventListener('click', function () {
+    var box = document.getElementById('recordHelp');
+    if (!box) return;
+    var open = box.style.display !== 'none';
+    box.style.display = open ? 'none' : '';
+    btnRecordHelp.textContent = open ? '説明を表示 ▽' : '説明を閉じる △';
+  });
+}
+
 /* 記録タブで表示中のチーム（A/B切替式。両チーム分を縦に並べると長すぎるため、
    選択中のチームだけ大きく表示する。切替ボタンには両チームのスコアを出す） */
 var recordTeam = 'A';
@@ -747,6 +840,8 @@ function renderRecord() {
   document.querySelectorAll('#quarterBtns button').forEach(function (x) {
     x.classList.toggle('active', x.dataset.q === S.quarter);
   });
+  var u3 = document.getElementById('use3ptState');
+  if (u3) u3.textContent = '3ポイント：' + (S.game.use3pt ? 'あり' : 'なし');
   updateTfBar();
   var root = document.getElementById('recordPanels');
   root.innerHTML = ['A', 'B'].map(function (t) {
@@ -923,14 +1018,14 @@ function addTimeout(team, minute) {
 }
 
 /* 経過分ピッカー（ボタンと音声で共用）。延長のクォーターは3分なので 1〜3分、
-   通常クォーターは6分なので 1〜6分から選ぶ。 */
+   通常クォーターはクォーターの長さ（試合情報のルール設定）に合わせて 1〜qLen分。 */
 var toTarget = null;
 function openToModal(team, fromVoice) {
   if (timeoutTaken(team, S.quarter)) return;
   toTarget = { team: team, voice: !!fromVoice };
   document.getElementById('toModalTitle').textContent =
     teamLabel(team) + ' タイムアウト（' + qLabel(S.quarter) + '）';
-  var maxMin = (S.quarter === 'OT') ? 3 : 6;
+  var maxMin = toMaxMinute(S.quarter);
   var btns = '';
   for (var m = 1; m <= maxMin; m++) {
     btns += '<button type="button" data-min="' + m + '">' + m + '分</button>';
@@ -1218,7 +1313,13 @@ function openEdit(it) {
       '<label class="flabel">クォーター<select id="efQ">' + quarterOptions(f.q) + '</select></label>';
   } else {
     var curMin = ((S.timeouts[it.team] || {})[it.q] || [])[it.ai];
-    var minOpts = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (mm) {
+    /* 経過分の上限は入力時ピッカーと同じ（通常Qはクォーターの長さ、OTは3分）。
+       旧データで上限を超えた値が入っていた場合は、その値も選択肢に残す */
+    var maxEditMin = toMaxMinute(it.q);
+    var minList = [];
+    for (var mm2 = 1; mm2 <= maxEditMin; mm2++) minList.push(mm2);
+    if (typeof curMin === 'number' && minList.indexOf(curMin) === -1) minList.push(curMin);
+    var minOpts = minList.map(function (mm) {
       return '<option value="' + mm + '"' + (mm === curMin ? ' selected' : '') + '>' + mm + '分</option>';
     }).join('');
     fields =
@@ -1441,12 +1542,16 @@ function drawSheetCanvas() {
     qpts[key] = (qpts[key] || 0) + e.pts;
   });
   var dashY = { '1': 429, '2': 481, '3': 533, '4': 585, '5': 637 };
+  var qHasEvent = {};
+  events.forEach(function (e) { qHasEvent[qKey(e.q)] = true; });
   ['1', '2', '3', '4', '5'].forEach(function (qq) {
+    /* そのQにどちらかの得点イベントがある場合だけ描く。
+       0点側も「0」を描き、未記入と見分けがつくようにする */
+    if (!qHasEvent[qq]) return;
     var a = qpts['A|' + qq] || 0;
     var b = qpts['B|' + qq] || 0;
-    if (a === 0 && b === 0 && qq === '5') return;
-    if (a) textR(ctx, 722, dashY[qq], String(a), 44, qColorCanvas(qq), true);
-    if (b) textL(ctx, 774, dashY[qq], String(b), 44, qColorCanvas(qq), true);
+    textR(ctx, 722, dashY[qq], String(a), 44, qColorCanvas(qq), true);
+    textL(ctx, 774, dashY[qq], String(b), 44, qColorCanvas(qq), true);
   });
   textC(ctx, 377, 534, String(totals.A), 96, COL_BLACK, true);
   textC(ctx, 1119, 534, String(totals.B), 96, COL_BLACK, true);
@@ -1754,7 +1859,8 @@ function drawSheetCanvas() {
 
   /* ---------- 勝利チーム・終了時間 ---------- */
   if (game.finished) {
-    var winner = totals.A > totals.B ? teams.A.name : teams.B.name;
+    /* 同点のまま終了を通した場合、勝者はいないので勝利チーム欄は空のままにする */
+    var winner = totals.A > totals.B ? teams.A.name : (totals.B > totals.A ? teams.B.name : '');
     if (winner) {
       textL(ctx, 1790, 3291, winner, fitSize(ctx, winner, 42, 600, true), COL_BLACK, true);
     }
@@ -2118,7 +2224,7 @@ function practicePlayers(t) {
 }
 function practiceSeed() {
   var s = {
-    game: { tournament: '練習カップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '', use3pt: false, finished: false },
+    game: { tournament: '練習カップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '', use3pt: false, finished: false, qLen: 6 },
     teams: {
       A: { name: 'さくらミニバス', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: practicePlayers('A') },
       B: { name: 'ひまわりミニバス', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: practicePlayers('B') }
@@ -2694,6 +2800,15 @@ function handleVoiceCommand(rawText) {
     var mt = s.match(/(\d+)\s*分/);
     if (mt) {
       var mn = Number(mt[1]);
+      /* 経過分の上限は quarterLen() と同じ規則（通常Q=qLen、OT=3）。
+         音声解釈は単体テストで切り出されるため、この場で完結する形にしておく */
+      var qLenV = Number(S.game && S.game.qLen);
+      if ([5, 6, 8, 10].indexOf(qLenV) === -1) qLenV = 6;
+      var maxVoiceMin = (S.quarter === 'OT') ? 3 : qLenV;
+      if (mn > maxVoiceMin) {
+        voiceStatus(heard + '経過' + mn + '分は、このクォーターの長さ（' + maxVoiceMin + '分）を超えるため、タイムアウトを記録しませんでした');
+        return;
+      }
       if (addTimeout(voiceTeam, mn)) {
         voiceStatus(heard + 'チーム' + voiceTeam + 'のタイムアウト（経過' + mn + '分）を記録しました');
       } else {

@@ -38,6 +38,10 @@ h2 { font-size: 16px; border-left: 5px solid #e65100; padding-left: 8px; margin:
   padding: 9px; font-size: 15px; border: 1px solid #bbb; border-radius: 6px; color: #222;
   width: 100%; min-width: 0;
 }
+.form-grid select {
+  padding: 9px; font-size: 15px; border: 1px solid #bbb; border-radius: 6px; color: #222;
+  width: 100%; min-width: 0; background: #fff;
+}
 .form-grid .input-row { min-width: 0; }
 @media (min-width: 700px) {
   .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -94,7 +98,7 @@ table.record button {
   background: #e3f2fd; color: #1565c0; white-space: nowrap;
 }
 table.record td:nth-child(3) { white-space: nowrap; }
-table.record button.pts { background: #e65100; color: #fff; min-width: 34px; padding: 8px 5px; }
+table.record button.pts { background: #e65100; color: #fff; min-width: 44px; min-height: 44px; padding: 12px 5px; font-size: 15px; }
 table.record button.foul { background: #fff; color: #c62828; border: 2px solid #c62828; min-width: 44px; padding: 12px 7px; font-size: 15px; }
 table.record button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; min-width: 56px; padding: 8px 6px; }
 table.record button.play.on { background: #33691e; color: #fff; }
@@ -158,6 +162,24 @@ button.practice-open {
 .sheet-actions .sa-group { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 .sheet-actions-bottom { margin-top: 10px; margin-bottom: 2px; }
 .sheet-actions button { background: #e65100; color: #fff; border: none; padding: 11px 16px; border-radius: 8px; font-size: 15px; font-weight: bold; }
+/* シートタブの試合終了まわり（試合情報タブと複置・同期） */
+.sheet-finish {
+  display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap;
+  background: #fff; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.12);
+}
+.sheet-finish label.check { display: flex; flex-direction: row; align-items: center; font-size: 14px; color: #222; gap: 6px; }
+.sheet-finish .sheet-endtime { font-size: 14px; color: #222; display: flex; align-items: center; gap: 6px; }
+.sheet-finish .sheet-endtime input[type="time"] {
+  padding: 8px; font-size: 15px; border: 1px solid #bbb; border-radius: 6px; color: #222;
+}
+/* 記録タブの説明トグルと3ポイント状態表示 */
+.help-toggle {
+  background: #fff; color: #1565c0; border: 1px solid #1565c0; border-radius: 8px;
+  padding: 7px 12px; font-size: 13px; margin-bottom: 8px;
+}
+#recordHelp .hint { margin: 4px 0 8px; }
+.use3pt-state { font-size: 12px; color: #555; margin-left: 8px; white-space: nowrap; }
 .sheet-scroll { overflow: auto; max-height: 78vh; background: #888; padding: 10px; border-radius: 8px; }
 .sheet-zoom { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .sheet-zoom button {
@@ -213,7 +235,7 @@ button.practice-open {
   #recordPanels table.record td { padding: 5px 2px; }
   #recordPanels table.record button { white-space: nowrap; }
   #recordPanels table.record button.play { min-width: 38px; padding: 8px 4px; font-size: 12px; }
-  #recordPanels table.record button.pts { min-width: 32px; padding: 8px 4px; font-size: 12px; }
+  #recordPanels table.record button.pts { min-width: 44px; min-height: 44px; padding: 12px 4px; font-size: 12px; }
   #recordPanels table.record button.foul { min-width: 40px; padding: 12px 5px; font-size: 14px; }
   /* 得点ボタン（+1/+2/+3）は2段に落とさず1行に並べる */
   #recordPanels table.record td:nth-child(3) { white-space: nowrap; }

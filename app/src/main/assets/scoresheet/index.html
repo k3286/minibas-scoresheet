@@ -121,7 +121,7 @@
   <img class="cover-art art-tiger" src="cover_tiger.svg" alt="">
   <div class="binder-main">
     <div class="binder-title">バスケ<br>スコアシート</div>
-    <div class="binder-version" id="binderVersion">バージョン 1.67</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.68</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -157,6 +157,7 @@
   <!-- ===== 試合情報 ===== -->
   <section id="tab-info" class="tabpage active">
     <h2>試合情報</h2>
+    <p class="hint">チーム名は「選手登録」タブで入力します。</p>
     <div class="form-grid info-grid">
       <label class="hist-label span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 ミニバスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="tournament" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="tournamentHist" style="display:none"></div></label>
       <label class="hist-label span-all">会場 <span class="input-row"><input type="text" id="gVenue"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="venue" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="venueHist" style="display:none"></div></label>
@@ -178,6 +179,16 @@
     <div class="form-grid checks">
       <label class="check"><input type="checkbox" id="gUse3pt"> 3ポイントを採用する</label>
       <label class="check"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
+    </div>
+    <div class="form-grid">
+      <label>クォーターの長さ
+        <select id="gQLen">
+          <option value="5">5分</option>
+          <option value="6">6分</option>
+          <option value="8">8分</option>
+          <option value="10">10分</option>
+        </select>
+      </label>
     </div>
     <div class="danger-zone">
       <button id="btnNewGame" type="button" class="danger">新しい試合（今の試合は過去の試合に自動保存）</button>
@@ -244,7 +255,12 @@
         <span id="voiceTeamLabel"></span>
       </div>
     </div>
-    <p class="hint">音声コマンド例：「4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト」。間違えたら「元に戻す」で取り消せます。</p>
+    <button type="button" id="btnRecordHelp" class="help-toggle">説明を表示 ▽</button>
+    <div id="recordHelp" style="display:none">
+      <p class="hint">音声コマンド例：「4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト」。間違えたら「元に戻す」で取り消せます。</p>
+      <p class="hint">「出場メンバーを選ぶ」では、現在のクォーターの先発5人を選ぶ画面を開きます（選び直しもできます）。</p>
+      <p class="hint">出場ボタンはタップで切り替わります（未出場 → ／先発 → ＼途中出場）。得点した選手は自動で出場扱いになります。</p>
+    </div>
     <div class="quarter-bar">
       <span>記録するクォーター：</span>
       <div class="qbtns" id="quarterBtns">
@@ -254,13 +270,12 @@
         <button type="button" data-q="4">Q4</button>
         <button type="button" data-q="OT">OT</button>
       </div>
+      <span id="use3ptState" class="use3pt-state"></span>
     </div>
     <div class="tf-bar" id="tfBar"></div>
     <div class="lineup-bar">
       <button id="btnLineup" type="button">🏀 出場メンバーを選ぶ</button>
-      <span class="hint">現在のクォーターの先発5人を選ぶ画面を開きます（選び直しもできます）。</span>
     </div>
-    <p class="hint">出場ボタンはタップで切り替わります（未出場 → ／先発 → ＼途中出場）。得点した選手は自動で出場扱いになります。</p>
     <div class="rec-switch" id="recSwitch">
       <button type="button" id="recTeamA" class="rec-team active"></button>
       <button type="button" id="recTeamB" class="rec-team"></button>
@@ -290,6 +305,10 @@
     </div>
     <div class="sheet-scroll">
       <canvas id="sheetCanvas" width="2481" height="3509"></canvas>
+    </div>
+    <div class="sheet-finish noprint">
+      <label class="check"><input type="checkbox" id="sFinished"> 試合終了（最終スコアを確定）</label>
+      <label class="sheet-endtime">試合終了時間 <input type="time" id="sEndTime"></label>
     </div>
     <div class="sheet-actions sheet-actions-bottom noprint">
       <span class="sa-group">
