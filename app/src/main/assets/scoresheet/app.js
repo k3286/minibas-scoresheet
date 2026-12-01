@@ -164,6 +164,14 @@ function playerFouls(team, idx) {
   return S.fouls.filter(function (f) { return f.team === team && f.who === idx; });
 }
 
+/* 記録タブの選手行バッジ（未出場・あと1回）。名前の真下の行にまとめて出し、
+   名前の長さで位置がバラつかないようにする */
+function recordBadgesHtml(t, i, fc) {
+  var badges = (playerHasPlayed(t, i) ? '' : '<span class="notyet">未出場</span>') +
+    (fc === 4 ? ' <span class="foulwarn">あと1回</span>' : '');
+  return badges ? '<div class="pbadges">' + badges + '</div>' : '';
+}
+
 /* ---------- タブ切り替え ---------- */
 document.querySelectorAll('#tabs button').forEach(function (b) {
   b.addEventListener('click', function () {
@@ -876,9 +884,8 @@ function renderRecord() {
           return '<tr' + (fc >= 5 ? ' class="out"' : (fc === 4 ? ' class="warn4"' : '')) + '>' +
             '<td><button type="button" class="play' + (part ? ' on' : '') + '" data-act="play" data-team="' + t + '" data-idx="' + i + '">' + playLabel + '</button></td>' +
             '<td class="pname"><span class="pno">' + esc(p.no || '―') + '</span> ' + esc(p.name) +
-            (playerHasPlayed(t, i) ? '' : ' <span class="notyet">未出場</span>') +
             (fc ? ' <span class="foulcount">F' + fc + (fc >= 5 ? '（退場）' : '') + '</span>' : '') +
-            (fc === 4 ? ' <span class="foulwarn">あと1回</span>' : '') + '</td>' +
+            recordBadgesHtml(t, i, fc) + '</td>' +
             '<td>' + ptsBtns + '</td>' +
             '<td><button type="button" class="foul" data-act="foul" data-team="' + t + '" data-idx="' + i + '">F</button></td></tr>';
         }).join('') + '</tbody></table>';
