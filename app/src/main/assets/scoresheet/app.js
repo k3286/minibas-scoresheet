@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.68';
-var APP_VERSION_CODE = 72;
+var APP_VERSION = '1.69';
+var APP_VERSION_CODE = 73;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -193,6 +193,11 @@ function syncFinishControls() {
   var se = document.getElementById('sEndTime');
   if (se && se.value !== (S.game.endTime || '')) se.value = S.game.endTime || '';
 }
+/* 現在時刻を "HH:MM" で返す（試合終了チェック時の自動入力用） */
+function nowTimeStr() {
+  var d = new Date();
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
 /* 試合終了の ON/OFF。確認でキャンセルされたら状態は変えず false を返す */
 function setFinished(checked) {
   if (checked) {
@@ -200,13 +205,15 @@ function setFinished(checked) {
     if (totalScore('A') === totalScore('B')) {
       if (!confirm('同点です。ミニバスでは延長が必要です。\nこのまま試合終了にしますか？')) return false;
     }
-    /* 未入力の項目があれば知らせる（警告のみ。進めることはできる） */
+    /* 未入力の項目があれば知らせる（警告のみ。進めることはできる）
+       試合終了時間は、空なら現在時刻が自動で入るので未入力扱いにしない */
     var missing = [];
     if (!S.game.date) missing.push('日付');
     if (!trimStr(S.teams.A.name)) missing.push('チームAの名前');
     if (!trimStr(S.teams.B.name)) missing.push('チームBの名前');
-    if (!S.game.endTime) missing.push('試合終了時間');
     if (missing.length && !confirm('次の項目が未入力です：' + missing.join('・') + '\nこのまま試合終了にしますか？')) return false;
+    /* 終了時間が空なら、チェックした時点の現在時刻を入れる（入力済みの場合は何もしない） */
+    if (!S.game.endTime) S.game.endTime = nowTimeStr();
   }
   S.game.finished = checked; save(); renderSheet();
   /* 試合終了にしたら、その時点のデータを自動バックアップする（v29） */
