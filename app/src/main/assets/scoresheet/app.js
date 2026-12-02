@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.72';
-var APP_VERSION_CODE = 76;
+var APP_VERSION = '1.73';
+var APP_VERSION_CODE = 77;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
