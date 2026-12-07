@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "jp.k3286.minibasscoresheet"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "jp.k3286.minibasscoresheet"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = 93
+        versionName = "1.89"
     }
 
     buildTypes {

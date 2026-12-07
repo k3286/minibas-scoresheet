@@ -2,6 +2,7 @@ package jp.k3286.minibasscoresheet
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -16,7 +17,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.media.ExifInterface
-import java.io.ByteArrayOutputStream
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,7 +33,6 @@ import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.view.View
 import android.view.WindowManager
-import android.app.AlertDialog
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -41,11 +40,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -309,14 +313,10 @@ class MainActivity : Activity() {
                     context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 } ?: return
                 if (!vibrator.hasVibrator()) return
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(
-                        VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(ms)
-                }
+                // minSdk 26（Android O）以降なので VibrationEffect が使える
+                vibrator.vibrate(
+                    VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
             } catch (e: Exception) {
                 // 振動できない端末では何もしない
             }
@@ -389,14 +389,11 @@ class MainActivity : Activity() {
         }
 
         private fun notifyResult(text: String) {
-            val js = "window.onVoiceResult && window.onVoiceResult(" +
-                JSONObject.quote(text) + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onVoiceResult", JSONObject.quote(text))
         }
 
         fun notifyError(code: Int) {
-            val js = "window.onVoiceError && window.onVoiceError(" + code + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onVoiceError", code.toString())
         }
     }
 
@@ -488,8 +485,7 @@ class MainActivity : Activity() {
                     }
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
-                val js = "window.onSaveResult && window.onSaveResult(" + ok + ")"
-                webView.evaluateJavascript(js, null)
+                notifyJs(context, webView, "onSaveResult", ok.toString())
             }
         }
     }
@@ -515,16 +511,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun pickBackup() {
             val activity = context as? Activity ?: return
-            activity.runOnUiThread {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }
-                try {
-                    activity.startActivityForResult(intent, REQUEST_PICK_BACKUP)
-                } catch (e: Exception) {
-                    notifyError(ERROR_OPEN_FAILED)
-                }
+            pickDocument(activity, "*/*", REQUEST_PICK_BACKUP) {
+                notifyError(ERROR_OPEN_FAILED)
             }
         }
 
@@ -555,14 +543,11 @@ class MainActivity : Activity() {
         }
 
         private fun notifyFile(text: String) {
-            val js = "window.onBackupFile && window.onBackupFile(" +
-                JSONObject.quote(text) + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onBackupFile", JSONObject.quote(text))
         }
 
         private fun notifyError(code: Int) {
-            val js = "window.onBackupError && window.onBackupError(" + code + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onBackupError", code.toString())
         }
     }
 
@@ -584,17 +569,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun pickImage() {
             val activity = context as? Activity ?: return
-            activity.runOnUiThread {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                }
-                try {
-                    activity.startActivityForResult(intent, REQUEST_PICK_BG)
-                } catch (e: Exception) {
-                    // 選べなかった場合は何もしない（背景は現状のまま）
-                }
-            }
+            // 選べなかった場合は何もしない（背景は現状のまま）
+            pickDocument(activity, "image/*", REQUEST_PICK_BG) {}
         }
 
         /** 写真選択の結果を受け取り、縮小して JS へ返す */
@@ -617,9 +593,7 @@ class MainActivity : Activity() {
                 }
                 val url = dataUrl
                 if (url != null) {
-                    val js = "window.__bgPicked && window.__bgPicked(" +
-                        JSONObject.quote(url) + ")"
-                    evalJs(context, webView, js)
+                    notifyJs(context, webView, "__bgPicked", JSONObject.quote(url))
                 }
             }.start()
         }
@@ -652,7 +626,7 @@ class MainActivity : Activity() {
         fun openStorePage() {
             val activity = context as? Activity ?: return
             activity.runOnUiThread {
-                val uri = android.net.Uri.parse(
+                val uri = Uri.parse(
                     "https://play.google.com/store/apps/details?id=" + activity.packageName
                 )
                 try {
@@ -674,7 +648,7 @@ class MainActivity : Activity() {
             if (!url.startsWith("https://")) return
             activity.runOnUiThread {
                 try {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (e: Exception) {
                     // ブラウザが無い環境では何もしない
                 }
@@ -701,10 +675,10 @@ class MainActivity : Activity() {
             // ファイル書き込みはバックグラウンドスレッドで行う
             Thread {
                 try {
-                    val dir = java.io.File(context.cacheDir, "share")
+                    val dir = File(context.cacheDir, "share")
                     if (!dir.exists()) dir.mkdirs()
                     val safeName = fileName.replace(Regex("[/\\\\]"), "_")
-                    val file = java.io.File(dir, safeName)
+                    val file = File(dir, safeName)
                     file.writeBytes(bytes)
                     val uri = FileProvider.getUriForFile(
                         context, context.packageName + ".fileprovider", file
@@ -816,16 +790,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun pick() {
             val activity = context as? Activity ?: return
-            activity.runOnUiThread {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                }
-                try {
-                    activity.startActivityForResult(intent, REQUEST_OCR_PICK)
-                } catch (e: Exception) {
-                    notifyError(ERROR_NO_APP)
-                }
+            pickDocument(activity, "image/*", REQUEST_OCR_PICK) {
+                notifyError(ERROR_NO_APP)
             }
         }
 
@@ -1055,7 +1021,7 @@ class MainActivity : Activity() {
                 // 長辺と画素数の上限に収める（拡大・縮小のどちらでも効かせる）
                 scale = minOf(scale, OCR_MAX_SIDE.toFloat() / longSide)
                 val pixels = src.width.toLong() * src.height.toLong()
-                val pixelScale = kotlin.math.sqrt(
+                val pixelScale = sqrt(
                     OCR_MAX_PIXELS.toDouble() / pixels.toDouble()
                 ).toFloat()
                 scale = minOf(scale, pixelScale)
@@ -1140,7 +1106,7 @@ class MainActivity : Activity() {
             done: (Boolean, String?, String?) -> Unit
         ) {
             var recognizer: TextRecognizer? = null
-            val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+            val finished = AtomicBoolean(false)
             fun finish(ok: Boolean, json: String?, detail: String? = null) {
                 if (!finished.compareAndSet(false, true)) return
                 try {
@@ -1166,14 +1132,14 @@ class MainActivity : Activity() {
             }
         }
 
-        /** 認識の後始末：画像を解放してから結果（またはエラー）を JS へ返す */
         /** 例外の種類を短い符号にする（エラー表示の切り分け用） */
         private fun errorTag(t: Throwable): String {
             val name = t.javaClass.simpleName
-            val code = (t as? com.google.mlkit.common.MlKitException)?.errorCode
+            val code = (t as? MlKitException)?.errorCode
             return if (code != null) name + "/" + code else name
         }
 
+        /** 認識の後始末：画像を解放してから結果（またはエラー）を JS へ返す */
         private fun finishRecognition(
             target: Bitmap,
             extra: Bitmap?,
@@ -1213,21 +1179,16 @@ class MainActivity : Activity() {
             root.put("preview", previewDataUrl)
             root.put("width", width)
             root.put("height", height)
-            val js = "window.onOcrImageReady && window.onOcrImageReady(" +
-                JSONObject.quote(root.toString()) + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onOcrImageReady", JSONObject.quote(root.toString()))
         }
 
         private fun notifyResult(json: String) {
-            val js = "window.onOcrResult && window.onOcrResult(" +
-                JSONObject.quote(json) + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onOcrResult", JSONObject.quote(json))
         }
 
         private fun notifyError(code: Int, detail: String? = null) {
             val arg = if (detail == null) "" else ", " + JSONObject.quote(detail)
-            val js = "window.onOcrError && window.onOcrError(" + code + arg + ")"
-            evalJs(context, webView, js)
+            notifyJs(context, webView, "onOcrError", code.toString() + arg)
         }
     }
 }
@@ -1239,6 +1200,39 @@ class MainActivity : Activity() {
 private fun evalJs(context: Context, webView: WebView, js: String) {
     (context as? Activity)?.runOnUiThread {
         webView.evaluateJavascript(js, null)
+    }
+}
+
+/**
+ * JS 側のコールバック window.<name>(<argsJs>) を呼ぶ共通処理。
+ * JS 側に定義が無い環境でもエラーにならないよう、存在確認つきで呼ぶ。
+ * argsJs は JS の式としてそのまま埋め込む（文字列は JSONObject.quote 済みで渡す）。
+ */
+private fun notifyJs(context: Context, webView: WebView, name: String, argsJs: String) {
+    evalJs(context, webView, "window.$name && window.$name($argsJs)")
+}
+
+/**
+ * ドキュメントUIでファイルを1つ選ばせる共通処理（バックアップ・背景写真・
+ * メンバー表OCRで共用）。結果は onActivityResult で受け取る。
+ * 選択画面を開けなかった場合は onError を呼ぶ。
+ */
+private fun pickDocument(
+    activity: Activity,
+    type: String,
+    requestCode: Int,
+    onError: () -> Unit
+) {
+    activity.runOnUiThread {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            this.type = type
+        }
+        try {
+            activity.startActivityForResult(intent, requestCode)
+        } catch (e: Exception) {
+            onError()
+        }
     }
 }
 
