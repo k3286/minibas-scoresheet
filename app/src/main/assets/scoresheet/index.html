@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.93</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.94</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -212,6 +212,8 @@
     <div id="recordHelp" style="display:none">
       <p class="hint">「🎤 音声入力」ボタンはトグル式です。タップすると聞き取りを始め、もう一度タップすると止まります。聞き取り中は「4番 2点」「7番 ファウル」のように区切って話すと、続けて記録できます。記録が入ると小さく振動します。</p>
       <p class="hint">音声コマンド例：「4番 2点」「白の4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト」。チームは色（白＝Aチーム、青＝Bチーム）でも指定できます。間違えたら、聞き取り中に「取り消し」または「キャンセル」と言うと直前の記録を取り消せます（「元に戻す」ボタンでも取り消せます）。</p>
+      <p class="hint">両チームの選手が左右に並んでいます。選手をタップすると、画面の下にその選手の得点（1点／2点／3点）・ファウル・出場のボタンが出ます。チームを切り替える必要はありません。</p>
+      <p class="hint">直前の記録は、画面の下の「直す」でその場で直せます（選手・点数・種別の変更と削除）。「キャンセル」を押すと直前の記録を取り消します。古い記録は「修正」タブで直せます。</p>
       <p class="hint">「出場メンバーを選ぶ」では、現在のクォーターの先発5人を選ぶ画面を開きます（選び直しもできます）。</p>
       <p class="hint">出場ボタンはタップで切り替わります（未出場 → ／先発 → ＼途中出場）。得点した選手は自動で出場扱いになります。</p>
     </div>
@@ -230,11 +232,10 @@
     <div class="lineup-bar">
       <button id="btnLineup" type="button">🏀 出場メンバーを選ぶ</button>
     </div>
-    <div class="rec-switch" id="recSwitch">
-      <button type="button" id="recTeamA" class="rec-team active"></button>
-      <button type="button" id="recTeamB" class="rec-team"></button>
-    </div>
     <div id="recordPanels"></div>
+    <!-- 記録ドック：直前の記録（直す／キャンセル）と、選んだ選手の操作ボタン。
+         選手一覧をスクロールしても下に張り付いて常に見える -->
+    <div id="recordDock"></div>
     <div id="recordSheetSide">
       <h3 class="side-title">スコアシート（入力に合わせて自動で反映）</h3>
       <canvas id="sheetPreview" width="2481" height="3509"></canvas>
