@@ -63,7 +63,7 @@ import org.json.JSONObject
  * 印刷（PrintBridge）、音声認識（VoiceBridge）、ファイル保存
  * （SaveBridge）、メンバー表 OCR（OcrBridge）、バックアップ
  * 読み込み（BackupBridge）、画面のスリープ防止（ScreenBridge）、
- * シート共有（ShareBridge）。
+ * シート共有（ShareBridge）、背景写真（BgBridge）、更新確認（UpdateBridge）。
  * データは WebView の localStorage に自動保存されます。
  */
 class MainActivity : Activity() {
@@ -132,36 +132,25 @@ class MainActivity : Activity() {
             loadWithOverviewMode = true
             useWideViewPort = true
         }
-        // JavaScript から印刷フレームワークを呼び出すためのブリッジ
-        webView.addJavascriptInterface(PrintBridge(this, webView), "AndroidPrint")
-        // JavaScript から音声認識を呼び出すためのブリッジ
-        val vb = VoiceBridge(this, webView)
-        voiceBridge = vb
-        webView.addJavascriptInterface(vb, "AndroidVoice")
-        // JavaScript からファイル（画像・PDF）を端末へ保存するためのブリッジ
-        val sb = SaveBridge(this, webView)
-        saveBridge = sb
-        webView.addJavascriptInterface(sb, "AndroidSave")
-        // JavaScript からメンバー表のOCR取り込みを呼び出すためのブリッジ
-        val ob = OcrBridge(this, webView)
-        ocrBridge = ob
-        webView.addJavascriptInterface(ob, "AndroidOcr")
-        // JavaScript からバックアップファイルの読み込みを呼び出すためのブリッジ
-        val bb = BackupBridge(this, webView)
-        backupBridge = bb
-        webView.addJavascriptInterface(bb, "AndroidBackup")
-        // JavaScript から画面のスリープ防止を切り替えるためのブリッジ
-        webView.addJavascriptInterface(ScreenBridge(this), "AndroidScreen")
-        // JavaScript からシート（PDF・画像）を他アプリへ共有するためのブリッジ
-        webView.addJavascriptInterface(ShareBridge(this), "AndroidShare")
-        // JavaScript から背景用の写真を選ぶためのブリッジ
-        val gb = BgBridge(this, webView)
-        bgBridge = gb
-        webView.addJavascriptInterface(gb, "AndroidBg")
-        // JavaScript から Play ストアの自アプリページを開くためのブリッジ（更新のお知らせ用）
-        webView.addJavascriptInterface(UpdateBridge(this), "AndroidUpdate")
-
+        registerBridges()
         webView.loadUrl("file:///android_asset/scoresheet/index.html")
+    }
+
+    /** JS ブリッジをまとめて登録する（名前は JS 側 window.AndroidX と対応） */
+    private fun registerBridges() {
+        fun <T> register(name: String, bridge: T): T {
+            webView.addJavascriptInterface(bridge as Any, name)
+            return bridge
+        }
+        register("AndroidPrint", PrintBridge(this, webView))
+        voiceBridge = register("AndroidVoice", VoiceBridge(this, webView))
+        saveBridge = register("AndroidSave", SaveBridge(this, webView))
+        ocrBridge = register("AndroidOcr", OcrBridge(this, webView))
+        backupBridge = register("AndroidBackup", BackupBridge(this, webView))
+        register("AndroidScreen", ScreenBridge(this))
+        register("AndroidShare", ShareBridge(this))
+        bgBridge = register("AndroidBg", BgBridge(this, webView))
+        register("AndroidUpdate", UpdateBridge(this))
     }
 
     @Deprecated("Deprecated in Java")
