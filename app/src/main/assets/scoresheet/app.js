@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.92';
-var APP_VERSION_CODE = 96;
+var APP_VERSION = '1.93';
+var APP_VERSION_CODE = 97;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -50,9 +50,15 @@ function readJsonArray(key) {
 function bridgeHas(bridge, method) {
   return !!(bridge && typeof bridge[method] === 'function');
 }
+/* id で要素を引く（全体で共通）。ローカル変数名 el と混ざらないよう byId とする */
+function byId(id) { return document.getElementById(id); }
+/* id で指定した要素へイベントを付ける（静的な要素への配線用） */
+function onId(id, type, handler) { byId(id).addEventListener(type, handler); }
 /* id で指定した要素の表示／非表示（モーダル等の .hidden 切替） */
-function showEl(id) { document.getElementById(id).classList.remove('hidden'); }
-function hideEl(id) { document.getElementById(id).classList.add('hidden'); }
+function showEl(id) { byId(id).classList.remove('hidden'); }
+function hideEl(id) { byId(id).classList.add('hidden'); }
+/* 両チームのキー（A/B の並びは全体でこの順に統一する） */
+var TEAM_KEYS = ['A', 'B'];
 /* 2桁ゼロ埋め（日付・時刻の組み立て用） */
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 /* 状態データ（JSON 化できるものだけ）のディープコピー */
@@ -90,7 +96,7 @@ function defaultState() {
    旧データ（v23〜v25の取得済み印 [1]、複数件入ったもの）は先頭の1件に丸める。 */
 function normalizeTimeouts(s) {
   if (!s || !s.timeouts) return s;
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     var tos = s.timeouts[t];
     if (!tos) return;
     Object.keys(tos).forEach(function (q) {
@@ -194,7 +200,7 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
     document.querySelectorAll('#tabs button').forEach(function (x) { x.classList.remove('active'); });
     b.classList.add('active');
     document.querySelectorAll('.tabpage').forEach(function (p) { p.classList.remove('active'); });
-    document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+    byId('tab-' + b.dataset.tab).classList.add('active');
     if (b.dataset.tab === 'sheet') renderSheet();
     if (b.dataset.tab === 'record') renderRecord();
     if (b.dataset.tab === 'fix') renderFix();
@@ -208,13 +214,13 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
    S.game.finished / S.game.endTime の1か所だけが正。ON/OFF の処理は
    setFinished() の1経路に統一し、両タブの表示は syncFinishControls() で揃える。 */
 function syncFinishControls() {
-  var cf = document.getElementById('gFinished');
+  var cf = byId('gFinished');
   if (cf) cf.checked = !!S.game.finished;
-  var sf = document.getElementById('sFinished');
+  var sf = byId('sFinished');
   if (sf) sf.checked = !!S.game.finished;
-  var ge = document.getElementById('gEndTime');
+  var ge = byId('gEndTime');
   if (ge && ge.value !== (S.game.endTime || '')) ge.value = S.game.endTime || '';
-  var se = document.getElementById('sEndTime');
+  var se = byId('sEndTime');
   if (se && se.value !== (S.game.endTime || '')) se.value = S.game.endTime || '';
 }
 /* 現在時刻を "HH:MM" で返す（試合終了チェック時の自動入力用） */
@@ -255,19 +261,19 @@ var INFO_FIELDS = [
 ];
 function bindInfo() {
   INFO_FIELDS.forEach(function (pair) {
-    var el = document.getElementById(pair[0]);
+    var el = byId(pair[0]);
     el.value = S.game[pair[1]] || '';
     el.oninput = function () {
       S.game[pair[1]] = el.value; save();
       /* 試合終了時間はシートタブにも複置されているので、そちらにも反映する */
       if (pair[0] === 'gEndTime') {
-        var se = document.getElementById('sEndTime');
+        var se = byId('sEndTime');
         if (se) se.value = el.value;
       }
     };
   });
-  var gDateEl = document.getElementById('gDate');
-  var gDateText = document.getElementById('gDateText');
+  var gDateEl = byId('gDate');
+  var gDateText = byId('gDateText');
   if (gDateEl && gDateText) {
     gDateText.value = S.game.date ? S.game.date.replace(/-/g, '/') : '';
     gDateEl.onchange = function () {
@@ -278,27 +284,27 @@ function bindInfo() {
       try { gDateEl.showPicker(); } catch (e) { gDateEl.focus(); gDateEl.click(); }
     };
   }
-  var c3 = document.getElementById('gUse3pt');
+  var c3 = byId('gUse3pt');
   c3.checked = !!S.game.use3pt;
   c3.onchange = function () { S.game.use3pt = c3.checked; save(); renderRecord(); };
-  var cf = document.getElementById('gFinished');
+  var cf = byId('gFinished');
   cf.checked = !!S.game.finished;
   cf.onchange = function () { setFinished(cf.checked); syncFinishControls(); };
-  var cq = document.getElementById('gQLen');
+  var cq = byId('gQLen');
   if (cq) {
     cq.value = String(quarterLen());
     cq.onchange = function () { S.game.qLen = Number(cq.value); save(); };
   }
   /* シートタブ側の複置コントロール（試合終了・試合終了時間）も配線し、表示を揃える */
-  var sf = document.getElementById('sFinished');
+  var sf = byId('sFinished');
   if (sf) {
     sf.onchange = function () { setFinished(sf.checked); syncFinishControls(); };
   }
-  var se2 = document.getElementById('sEndTime');
+  var se2 = byId('sEndTime');
   if (se2) {
     se2.oninput = function () {
       S.game.endTime = se2.value; save();
-      var ge = document.getElementById('gEndTime');
+      var ge = byId('gEndTime');
       if (ge) ge.value = se2.value;
     };
   }
@@ -329,12 +335,12 @@ function historyValues(field) {
 }
 function closeHistLists() {
   HIST_FIELDS.forEach(function (h) {
-    var list = document.getElementById(h.list);
+    var list = byId(h.list);
     if (list) { list.innerHTML = ''; list.style.display = 'none'; }
   });
 }
 function openHistList(h) {
-  var list = document.getElementById(h.list);
+  var list = byId(h.list);
   if (!list) return;
   var values = historyValues(h.field);
   closeHistLists();
@@ -345,17 +351,17 @@ function openHistList(h) {
   list.style.display = '';
 }
 HIST_FIELDS.forEach(function (h) {
-  var el = document.getElementById(h.input);
+  var el = byId(h.input);
   if (el) {
     el.onfocus = function () { openHistList(h); };
     el.onclick = function () { openHistList(h); };
   }
-  var list = document.getElementById(h.list);
+  var list = byId(h.list);
   if (list) {
     list.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-hist-value]');
       if (!btn) return;
-      var input = document.getElementById(h.input);
+      var input = byId(h.input);
       input.value = btn.dataset.histValue;
       S.game[h.field] = input.value; save();
       closeHistLists();
@@ -367,15 +373,15 @@ document.querySelectorAll('[data-hist-btn]').forEach(function (btn) {
     var h = null;
     HIST_FIELDS.forEach(function (x) { if (x.field === btn.dataset.histBtn) h = x; });
     if (!h) return;
-    var list = document.getElementById(h.list);
+    var list = byId(h.list);
     if (list && list.style.display !== 'none') { closeHistLists(); return; }
-    document.getElementById(h.input).focus();
+    byId(h.input).focus();
     openHistList(h);
   });
 });
 document.addEventListener('pointerdown', function (e) {
   HIST_FIELDS.forEach(function (h) {
-    var list = document.getElementById(h.list);
+    var list = byId(h.list);
     if (!list || list.style.display === 'none') return;
     var label = list.closest('label');
     if (label && label.contains(e.target)) return;
@@ -385,8 +391,8 @@ document.addEventListener('pointerdown', function (e) {
 
 /* ---------- 選手登録 ---------- */
 function renderRoster() {
-  var root = document.getElementById('rosterEditors');
-  root.innerHTML = ['A', 'B'].map(function (t) {
+  var root = byId('rosterEditors');
+  root.innerHTML = TEAM_KEYS.map(function (t) {
     var team = S.teams[t];
     var rows = team.players.map(function (p, i) {
       return '<tr><td>' + (i + 1) + '</td>' +
@@ -413,7 +419,7 @@ function renderRoster() {
       '</div></div>';
   }).join('');
 }
-document.getElementById('rosterEditors').addEventListener('input', function (e) {
+onId('rosterEditors', 'input', function (e) {
   var el = e.target;
   if (!el.dataset || !el.dataset.team) return;
   var team = S.teams[el.dataset.team];
@@ -427,7 +433,7 @@ document.getElementById('rosterEditors').addEventListener('input', function (e) 
   save();
   setVoiceTeam(voiceTeam);
 });
-document.getElementById('rosterEditors').addEventListener('click', function (e) {
+onId('rosterEditors', 'click', function (e) {
   var b = e.target.closest('[data-ocr-team]');
   if (b) { openOcrSource(b.dataset.ocrTeam); return; }
   var sv = e.target.closest('[data-roster-save]');
@@ -464,9 +470,9 @@ function rosterEntryLabel(team) {
 }
 function openRosterLoad(t) {
   rosterLoadTarget = t;
-  document.getElementById('rosterModalTitle').textContent =
+  byId('rosterModalTitle').textContent =
     '名簿を呼び出す（チーム' + t + 'へ）';
-  var list = document.getElementById('rosterModalList');
+  var list = byId('rosterModalList');
   var html = '';
   var lib = loadRosterLib();
   lib.forEach(function (e, i) {
@@ -479,7 +485,7 @@ function openRosterLoad(t) {
   var arc = [];
   try { arc = loadArchive() || []; } catch (e) {}
   arc.forEach(function (g, gi) {
-    ['A', 'B'].forEach(function (side) {
+    TEAM_KEYS.forEach(function (side) {
       var tm = g.state && g.state.teams ? g.state.teams[side] : null;
       if (!tm || !(tm.name || tm.players.some(function (p) { return p.name || p.no; }))) return;
       var sub = '過去の試合';
@@ -508,7 +514,7 @@ function applyRoster(team) {
   hideEl('rosterModal');
   alert('名簿を呼び出しました：' + (team.name || ('チーム' + t)));
 }
-document.getElementById('rosterModalList').addEventListener('click', function (e) {
+onId('rosterModalList', 'click', function (e) {
   var b = e.target.closest('button[data-lib], button[data-arc]');
   if (!b) return;
   if (b.dataset.lib !== undefined) {
@@ -523,7 +529,7 @@ document.getElementById('rosterModalList').addEventListener('click', function (e
   var tm = g && g.state && g.state.teams ? g.state.teams[b.dataset.side] : null;
   if (tm) applyRoster(tm);
 });
-document.getElementById('rosterModalCancel').addEventListener('click', function () {
+onId('rosterModalCancel', 'click', function () {
   hideEl('rosterModal');
 });
 
@@ -543,7 +549,7 @@ function playedInQuarters(t, reg, quarters) {
    入れてもらうための知らせ。進めてよければ true を返す */
 function checkLineupBeforeQ3() {
   var short3 = [];
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     var reg = registeredList(t);
     if (!reg.length) return;
     var target = Math.min(10, reg.length);
@@ -558,7 +564,7 @@ function checkLineupBeforeQ3() {
    満たしていないチームがあれば警告する（警告のみ）。進めてよければ true を返す */
 function checkLineupBeforeQ4() {
   var short = [];
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     var reg = registeredList(t);
     if (reg.length < 10) return;
     var played = playedInQuarters(t, reg, ['1', '2', '3']);
@@ -567,7 +573,7 @@ function checkLineupBeforeQ4() {
   if (short.length && !confirm('ミニバスでは、Q3が終わるまでに10人以上の出場が必要です。\n' + short.join('\n') + '\nこのままQ4に進みますか？')) return false;
   return true;
 }
-document.getElementById('quarterBtns').addEventListener('click', function (e) {
+onId('quarterBtns', 'click', function (e) {
   var b = e.target.closest('button[data-q]');
   if (!b) return;
   var changed = S.quarter !== b.dataset.q;
@@ -672,12 +678,12 @@ function starterIdxList(t, q) {
 function openLineup(q) {
   lineupCtx = { q: q, team: 'A', sel: { A: starterIdxList('A', q), B: starterIdxList('B', q) } };
   /* 退場（5ファウル）の選手は先発に選べないので初期選択から外す */
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     lineupCtx.sel[t] = lineupCtx.sel[t].filter(function (idx) {
       return playerFouls(t, idx).length < 5;
     });
   });
-  document.getElementById('lineupTitle').textContent =
+  byId('lineupTitle').textContent =
     qLabel(q) + ' 出場メンバー（先発5人）';
   renderLineup();
   showEl('lineupModal');
@@ -685,7 +691,7 @@ function openLineup(q) {
 /* Q切替時の自動オープン：両チームともそのQの出場が未設定で、
    どちらかのチームに登録選手がいる場合だけ開く */
 function maybeOpenLineup(q) {
-  var modal = document.getElementById('lineupModal');
+  var modal = byId('lineupModal');
   if (modal && !modal.classList.contains('hidden')) return;
   if (quarterHasMarks('A', q) || quarterHasMarks('B', q)) return;
   if (!registeredList('A').length && !registeredList('B').length) return;
@@ -694,17 +700,17 @@ function maybeOpenLineup(q) {
 function renderLineup() {
   if (!lineupCtx) return;
   var t = lineupCtx.team, q = lineupCtx.q;
-  var btnA = document.getElementById('lineupTeamA');
-  var btnB = document.getElementById('lineupTeamB');
+  var btnA = byId('lineupTeamA');
+  var btnB = byId('lineupTeamB');
   btnA.classList.toggle('active', t === 'A');
   btnB.classList.toggle('active', t === 'B');
   btnA.textContent = 'チームA（' + lineupCtx.sel.A.length + '/' + lineupRequired('A') + '）';
   btnB.textContent = 'チームB（' + lineupCtx.sel.B.length + '/' + lineupRequired('B') + '）';
   var nm = S.teams[t].name;
-  document.getElementById('lineupTeamName').textContent = nm ? '（' + nm + '）' : '';
-  document.getElementById('lineupInfo').textContent = participationStatusText(t);
+  byId('lineupTeamName').textContent = nm ? '（' + nm + '）' : '';
+  byId('lineupInfo').textContent = participationStatusText(t);
   var reg = registeredList(t);
-  var root = document.getElementById('lineupPlayers');
+  var root = byId('lineupPlayers');
   if (!reg.length) {
     root.innerHTML = '<p class="hint">登録されている選手がいません。「選手登録」タブで登録してください。</p>';
   } else {
@@ -727,7 +733,7 @@ function renderLineup() {
     }).join('');
   }
   var pq = prevQuarterOf(q);
-  var sameBtn = document.getElementById('lineupSame');
+  var sameBtn = byId('lineupSame');
   if (pq) {
     sameBtn.classList.remove('hidden');
     sameBtn.textContent = '前のQ（' + qLabel(pq) + '）と同じメンバーにする';
@@ -736,15 +742,15 @@ function renderLineup() {
   }
   var okA = lineupCtx.sel.A.length === lineupRequired('A');
   var okB = lineupCtx.sel.B.length === lineupRequired('B');
-  var okBtn = document.getElementById('lineupOk');
+  var okBtn = byId('lineupOk');
   okBtn.disabled = !(okA && okB);
   okBtn.classList.toggle('disabled', okBtn.disabled);
-  document.getElementById('lineupCount').textContent =
+  byId('lineupCount').textContent =
     'チームA ' + lineupCtx.sel.A.length + '/' + lineupRequired('A') + '人、チームB ' +
     lineupCtx.sel.B.length + '/' + lineupRequired('B') + '人' +
     ((okA && okB) ? '：確定できます' : '：両チームとも人数を合わせてください');
 }
-document.getElementById('lineupPlayers').addEventListener('click', function (e) {
+onId('lineupPlayers', 'click', function (e) {
   var b = e.target.closest('.lpick');
   if (!b || b.disabled || !lineupCtx) return;
   var idx = Number(b.dataset.idx);
@@ -757,15 +763,15 @@ document.getElementById('lineupPlayers').addEventListener('click', function (e) 
   }
   renderLineup();
 });
-document.getElementById('lineupTeamA').addEventListener('click', function () {
+onId('lineupTeamA', 'click', function () {
   if (!lineupCtx) return;
   lineupCtx.team = 'A'; renderLineup();
 });
-document.getElementById('lineupTeamB').addEventListener('click', function () {
+onId('lineupTeamB', 'click', function () {
   if (!lineupCtx) return;
   lineupCtx.team = 'B'; renderLineup();
 });
-document.getElementById('lineupSame').addEventListener('click', function () {
+onId('lineupSame', 'click', function () {
   if (!lineupCtx) return;
   var pq = prevQuarterOf(lineupCtx.q);
   if (!pq) return;
@@ -780,13 +786,13 @@ document.getElementById('lineupSame').addEventListener('click', function () {
   lineupCtx.sel[t] = list.slice(0, 5);
   renderLineup();
 });
-document.getElementById('lineupOk').addEventListener('click', function () {
+onId('lineupOk', 'click', function () {
   if (!lineupCtx) return;
   if (lineupCtx.sel.A.length !== lineupRequired('A') ||
       lineupCtx.sel.B.length !== lineupRequired('B')) return;
   var q = lineupCtx.q;
   snapshot();
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     var sel = lineupCtx.sel[t];
     registeredList(t).forEach(function (x) {
       var part = S.participation[t][x.i];
@@ -803,20 +809,20 @@ document.getElementById('lineupOk').addEventListener('click', function () {
   hideEl('lineupModal');
   saveRenderRecordSheet();
 });
-document.getElementById('lineupCancel').addEventListener('click', function () {
+onId('lineupCancel', 'click', function () {
   lineupCtx = null;
   hideEl('lineupModal');
 });
-document.getElementById('btnLineup').addEventListener('click', function () {
+onId('btnLineup', 'click', function () {
   openLineup(S.quarter);
 });
 
 /* 記録タブの「説明」トグル：音声コマンド例などの説明文は初期状態では
    折りたたみ、選手行が最初の画面に入るようにする */
-var btnRecordHelp = document.getElementById('btnRecordHelp');
+var btnRecordHelp = byId('btnRecordHelp');
 if (btnRecordHelp) {
   btnRecordHelp.addEventListener('click', function () {
-    var box = document.getElementById('recordHelp');
+    var box = byId('recordHelp');
     if (!box) return;
     var open = box.style.display !== 'none';
     box.style.display = open ? 'none' : '';
@@ -836,8 +842,8 @@ function recSwitchLabel(t) {
     '<span class="rec-switch-score">' + totalScore(t) + '</span></span>';
 }
 function applyRecordTeam() {
-  var a = document.getElementById('recTeamA');
-  var b = document.getElementById('recTeamB');
+  var a = byId('recTeamA');
+  var b = byId('recTeamB');
   if (a) { a.innerHTML = recSwitchLabel('A'); a.classList.toggle('active', recordTeam === 'A'); }
   if (b) { b.innerHTML = recSwitchLabel('B'); b.classList.toggle('active', recordTeam === 'B'); }
   var pa = document.querySelector('#recordPanels .panel-a');
@@ -850,8 +856,8 @@ function setRecordTeam(t) {
   setVoiceTeam(t);
   applyRecordTeam();
 }
-document.getElementById('recTeamA').addEventListener('click', function () { setRecordTeam('A'); });
-document.getElementById('recTeamB').addEventListener('click', function () { setRecordTeam('B'); });
+onId('recTeamA', 'click', function () { setRecordTeam('A'); });
+onId('recTeamB', 'click', function () { setRecordTeam('B'); });
 
 /* そのクォーターのチームファウル数（選手のファウルだけを数える。
    コーチ・ベンチのテクニカルとマンツーマンペナルティは数えない＝TOの決まり） */
@@ -871,10 +877,10 @@ function teamFoulCount(t, q) {
 }
 /* 記録タブ上部に、今のクォーターのチームファウル数を大きく出す */
 function updateTfBar() {
-  var el = document.getElementById('tfBar');
+  var el = byId('tfBar');
   if (!el) return;
   var qText = S.quarter === 'OT' ? '延長' : ('Q' + S.quarter);
-  el.innerHTML = ['A', 'B'].map(function (t) {
+  el.innerHTML = TEAM_KEYS.map(function (t) {
     var name = S.teams[t].name || ('チーム' + t);
     return '<span class="tf-chip"><span class="tf-team">' + esc(name) + '</span>' +
       '<span class="tf-label">' + qText + ' チームファウル</span>' +
@@ -886,11 +892,11 @@ function renderRecord() {
   document.querySelectorAll('#quarterBtns button').forEach(function (x) {
     x.classList.toggle('active', x.dataset.q === S.quarter);
   });
-  var u3 = document.getElementById('use3ptState');
+  var u3 = byId('use3ptState');
   if (u3) u3.textContent = '3ポイント：' + (S.game.use3pt ? 'あり' : 'なし');
   updateTfBar();
-  var root = document.getElementById('recordPanels');
-  root.innerHTML = ['A', 'B'].map(function (t) {
+  var root = byId('recordPanels');
+  root.innerHTML = TEAM_KEYS.map(function (t) {
     var team = S.teams[t];
     var q = S.quarter;
     var tos = (S.timeouts[t][q] || []);
@@ -976,7 +982,7 @@ function addFoul(team, who, type) {
   return true;
 }
 
-document.getElementById('recordPanels').addEventListener('click', function (e) {
+onId('recordPanels', 'click', function (e) {
   var b = e.target.closest('[data-act]');
   if (!b) return;
   var act = b.dataset.act, t = b.dataset.team, q = S.quarter;
@@ -1018,17 +1024,17 @@ function setModalTeam(modalId, team) {
 }
 function openFoulModal() {
   var isCoach = typeof foulTarget.who === 'string';
-  document.getElementById('foulModalTitle').textContent =
+  byId('foulModalTitle').textContent =
     'ファウルの種別（チーム' + foulTarget.team + ' / ' + S.quarter + '）';
-  document.getElementById('foulDesc').textContent = isCoach ? FOUL_DESC_COACH : FOUL_DESC_PLAYER;
+  byId('foulDesc').textContent = isCoach ? FOUL_DESC_COACH : FOUL_DESC_PLAYER;
   var types = isCoach ? FOUL_TYPES_COACH : FOUL_TYPES_PLAYER;
-  document.getElementById('foulTypeBtns').innerHTML = types.map(function (ty) {
+  byId('foulTypeBtns').innerHTML = types.map(function (ty) {
     return '<button type="button" data-type="' + ty + '">' + ty + '</button>';
   }).join('');
   setModalTeam('foulModal', foulTarget.team);
   showEl('foulModal');
 }
-document.getElementById('foulTypeBtns').addEventListener('click', function (e) {
+onId('foulTypeBtns', 'click', function (e) {
   var b = e.target.closest('button[data-type]');
   if (!b || !foulTarget) return;
   var target = foulTarget;
@@ -1036,7 +1042,7 @@ document.getElementById('foulTypeBtns').addEventListener('click', function (e) {
   hideEl('foulModal');
   addFoul(target.team, target.who, b.dataset.type);
 });
-document.getElementById('foulCancel').addEventListener('click', function () {
+onId('foulCancel', 'click', function () {
   foulTarget = null;
   hideEl('foulModal');
 });
@@ -1070,14 +1076,14 @@ var toTarget = null;
 function openToModal(team, fromVoice) {
   if (timeoutTaken(team, S.quarter)) return;
   toTarget = { team: team, voice: !!fromVoice };
-  document.getElementById('toModalTitle').textContent =
+  byId('toModalTitle').textContent =
     teamLabel(team) + ' タイムアウト（' + qLabel(S.quarter) + '）';
   var maxMin = toMaxMinute(S.quarter);
   var btns = '';
   for (var m = 1; m <= maxMin; m++) {
     btns += '<button type="button" data-min="' + m + '">' + m + '分</button>';
   }
-  document.getElementById('toMinuteBtns').innerHTML = btns;
+  byId('toMinuteBtns').innerHTML = btns;
   setModalTeam('toModal', team);
   showEl('toModal');
 }
@@ -1085,7 +1091,7 @@ function closeToModal() {
   toTarget = null;
   hideEl('toModal');
 }
-document.getElementById('toMinuteBtns').addEventListener('click', function (e) {
+onId('toMinuteBtns', 'click', function (e) {
   var b = e.target.closest('[data-min]');
   if (!b || !toTarget) return;
   var team = toTarget.team, wasVoice = toTarget.voice;
@@ -1095,7 +1101,7 @@ document.getElementById('toMinuteBtns').addEventListener('click', function (e) {
     voiceRecordedStatus('', teamLabel(team) + ' タイムアウト（経過' + mn + '分）');
   }
 });
-document.getElementById('toCancel').addEventListener('click', closeToModal);
+onId('toCancel', 'click', closeToModal);
 
 /* ---------- 記録の修正 ----------
    得点・ファウル・タイムアウトを入力順（seq）に1つの一覧で表示し、
@@ -1106,7 +1112,7 @@ document.getElementById('toCancel').addEventListener('click', closeToModal);
 function ensureSeq() {
   var changed = false;
   if (!S.toSeq) { S.toSeq = { A: {}, B: {} }; changed = true; }
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     if (!S.toSeq[t]) { S.toSeq[t] = {}; changed = true; }
     Object.keys(S.timeouts[t] || {}).forEach(function (q) {
       var arr = S.timeouts[t][q] || [];
@@ -1119,7 +1125,7 @@ function ensureSeq() {
   function see(v) { if (typeof v === 'number' && v > max) max = v; }
   S.events.forEach(function (e) { see(e.seq); });
   S.fouls.forEach(function (f) { see(f.seq); });
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     Object.keys(S.toSeq[t]).forEach(function (q) { S.toSeq[t][q].forEach(see); });
   });
   var next = max + 1;
@@ -1127,7 +1133,7 @@ function ensureSeq() {
   ['1', '2', '3', '4', 'OT'].forEach(function (q) {
     S.events.forEach(function (e) { if (e.q === q && typeof e.seq !== 'number') { e.seq = next++; changed = true; } });
     S.fouls.forEach(function (f) { if (f.q === q && typeof f.seq !== 'number') { f.seq = next++; changed = true; } });
-    ['A', 'B'].forEach(function (t) {
+    TEAM_KEYS.forEach(function (t) {
       var sarr = (S.toSeq[t] || {})[q] || [];
       for (var j = 0; j < sarr.length; j++) {
         if (typeof sarr[j] !== 'number') { sarr[j] = next++; changed = true; }
@@ -1172,7 +1178,7 @@ function fixItems() {
   S.fouls.forEach(function (f, i) {
     items.push({ kind: 'foul', i: i, team: f.team, q: f.q, ai: -1, seq: f.seq });
   });
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     Object.keys(S.timeouts[t] || {}).forEach(function (q) {
       (S.timeouts[t][q] || []).forEach(function (m, j) {
         var s = (S.toSeq && S.toSeq[t] && S.toSeq[t][q]) ? S.toSeq[t][q][j] : null;
@@ -1188,7 +1194,7 @@ function fixItems() {
   return items;
 }
 function renderFix() {
-  var root = document.getElementById('fixList');
+  var root = byId('fixList');
   if (!root) return;
   var items = fixItems();
   if (!items.length) {
@@ -1206,7 +1212,7 @@ function renderFix() {
       '<span class="fix-arrow">›</span></button>';
   }).join('');
 }
-document.getElementById('fixList').addEventListener('click', function (e) {
+onId('fixList', 'click', function (e) {
   if (suppressFixClick) { suppressFixClick = false; return; }
   var b = e.target.closest('.fix-item');
   if (!b) return;
@@ -1237,7 +1243,7 @@ function moveFixItem(fromPos, toPos) {
   save(); renderFix(); renderRecord(); renderSheet();
 }
 (function () {
-  var list = document.getElementById('fixList');
+  var list = byId('fixList');
   if (!list) return;
   var dragEl = null, startPos = -1, curPos = -1, startY = 0;
   function rows() { return Array.prototype.slice.call(list.querySelectorAll('.fix-item')); }
@@ -1317,10 +1323,10 @@ function playerOptions(team, curIdx) {
   }).join('');
 }
 function fillEditFoulTypes(preferred) {
-  var whoRaw = document.getElementById('efWho').value;
+  var whoRaw = byId('efWho').value;
   var isCoach = (whoRaw === 'coach' || whoRaw === 'acoach');
   var types = isCoach ? FOUL_TYPES_COACH : FOUL_TYPES_PLAYER;
-  var sel = document.getElementById('efType');
+  var sel = byId('efType');
   var cur = preferred || sel.value;
   /* 選手⇔コーチの切替で種別がその区分に無い場合は、先頭の種別に合わせる */
   if (types.indexOf(cur) < 0) cur = types[0];
@@ -1334,7 +1340,7 @@ function openEdit(it) {
   if (it.kind === 'foul' && !S.fouls[it.i]) return;
   if (it.kind === 'to' && ((S.timeouts[it.team] || {})[it.q] || [])[it.ai] === undefined) return;
   editTarget = it;
-  document.getElementById('editDesc').textContent = qLabel(it.q) + ' ' + fixItemText(it);
+  byId('editDesc').textContent = qLabel(it.q) + ' ' + fixItemText(it);
   var fields = '';
   if (it.kind === 'score') {
     var e = S.events[it.i];
@@ -1371,10 +1377,10 @@ function openEdit(it) {
       '<label class="flabel">経過分<select id="efMinute">' + minOpts + '</select></label>' +
       '<label class="flabel">クォーター<select id="efQ">' + quarterOptions(it.q) + '</select></label>';
   }
-  document.getElementById('editFields').innerHTML = fields;
+  byId('editFields').innerHTML = fields;
   if (it.kind === 'foul') {
     fillEditFoulTypes(S.fouls[it.i].type);
-    document.getElementById('efWho').addEventListener('change', function () { fillEditFoulTypes(null); });
+    onId('efWho', 'change', function () { fillEditFoulTypes(null); });
   }
   showEl('editModal');
 }
@@ -1386,29 +1392,29 @@ function afterEdit() {
   closeEdit();
   save(); renderFix(); renderRecord(); renderSheet();
 }
-document.getElementById('editSave').addEventListener('click', function () {
+onId('editSave', 'click', function () {
   if (!editTarget) return;
   var t = editTarget;
   if (t.kind === 'score') {
     var e = S.events[t.i];
     if (!e) { closeEdit(); return; }
-    var idx = Number(document.getElementById('efPlayer').value);
+    var idx = Number(byId('efPlayer').value);
     snapshot();
     e.idx = idx;
     e.no = S.teams[e.team].players[idx].no;
-    e.pts = Number(document.getElementById('efPts').value);
-    e.q = document.getElementById('efQ').value;
+    e.pts = Number(byId('efPts').value);
+    e.q = byId('efQ').value;
   } else if (t.kind === 'foul') {
     var f = S.fouls[t.i];
     if (!f) { closeEdit(); return; }
-    var whoRaw = document.getElementById('efWho').value;
+    var whoRaw = byId('efWho').value;
     snapshot();
     f.who = (whoRaw === 'coach' || whoRaw === 'acoach') ? whoRaw : Number(whoRaw);
-    f.type = document.getElementById('efType').value;
-    f.q = document.getElementById('efQ').value;
+    f.type = byId('efType').value;
+    f.q = byId('efQ').value;
   } else {
-    var nq = document.getElementById('efQ').value;
-    var nmin = Number(document.getElementById('efMinute').value);
+    var nq = byId('efQ').value;
+    var nmin = Number(byId('efMinute').value);
     if (nq !== t.q && timeoutTaken(t.team, nq)) {
       alert('そのクォーターは、すでにタイムアウトを取っています。');
       return;
@@ -1428,7 +1434,7 @@ document.getElementById('editSave').addEventListener('click', function () {
   }
   afterEdit();
 });
-document.getElementById('editDelete').addEventListener('click', function () {
+onId('editDelete', 'click', function () {
   if (!editTarget) return;
   var t = editTarget;
   var text = qLabel(t.q) + ' ' + fixItemText(t);
@@ -1444,7 +1450,7 @@ document.getElementById('editDelete').addEventListener('click', function () {
   }
   afterEdit();
 });
-document.getElementById('editCancel').addEventListener('click', closeEdit);
+onId('editCancel', 'click', closeEdit);
 
 /* ---------- スコアシート描画（canvas方式） ----------
    JBA公式様式そのものの画像（form_image.js の base64）を全面に描き、
@@ -1517,7 +1523,7 @@ function drawLicense(ctx, license, centersX, cy) {
 }
 
 function drawSheetCanvas() {
-  var canvas = document.getElementById('sheetCanvas');
+  var canvas = byId('sheetCanvas');
   if (!canvas) return;
   var ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -1601,7 +1607,7 @@ function drawSheetCanvas() {
   var toCols = [1004, 1060, 1118, 1175, 1231];
   var toColIdx = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4 };
 
-  ['A', 'B'].forEach(function (tt) {
+  TEAM_KEYS.forEach(function (tt) {
     var team = teams[tt];
     if (team.name) {
       textL(ctx, 235, headCY[tt], team.name, fitSize(ctx, team.name, 46, 540, true), COL_BLACK, true);
@@ -1674,7 +1680,7 @@ function drawSheetCanvas() {
     A: { '1': [1356, 1141], '2': [1420, 1141], '3': [1356, 1494], '4': [1420, 1494] },
     B: { '1': [1356, 2496], '2': [1420, 2496], '3': [1356, 2849], '4': [1420, 2849] }
   };
-  ['A', 'B'].forEach(function (tt) {
+  TEAM_KEYS.forEach(function (tt) {
     /* コーチ・ベンチのテクニカル（C/B）とマンツーマンペナルティ（M）は
        チームファウルに数えない（TOの決まり）。数えるのは選手のファウルだけ */
     var counts = teamFoulCounts(tt);
@@ -1740,7 +1746,7 @@ function drawSheetCanvas() {
 
   /* ---------- 締めの線（試合終了時のみ。公式記入例の conventions） ---------- */
   if (game.finished) {
-    ['A', 'B'].forEach(function (tt) {
+    TEAM_KEYS.forEach(function (tt) {
       var team = teams[tt];
       var rosterSize = team.players.length;
       /* 登録済み選手数 = 名前か背番号のある最後の行 + 1（データ上は15枠ある） */
@@ -1829,7 +1835,7 @@ function drawSheetCanvas() {
     });
     /* 7. ランニングスコア: チームごとに、最終得点のあるグループで、最終得点の直下から
        そのチームの2セル幅を通ってグループ下端まで斜線1本（実物の締め方） */
-    ['A', 'B'].forEach(function (tt) {
+    TEAM_KEYS.forEach(function (tt) {
       var tot = totals[tt];
       if (tot <= 0 || tot > 120) return;
       var gT = Math.floor((tot - 1) / 40);
@@ -1854,7 +1860,7 @@ function drawSheetCanvas() {
      第3Q以降（または試合終了時）に表示する。 */
   var pastHalf = game.finished || ['3', '4', '5'].indexOf(qKey(S.quarter)) !== -1;
   if (pastHalf) {
-    ['A', 'B'].forEach(function (tt) {
+    TEAM_KEYS.forEach(function (tt) {
       var team = teams[tt];
       var nRegT = lastRegisteredCount(team.players);
       var pfoulsT = foulsByWho(tt);
@@ -1894,7 +1900,7 @@ function drawSheetCanvas() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
   /* タブレット幅では記録タブの横にスコアシートを同時表示する（プレビュー用canvasへ複写） */
-  var pv = document.getElementById('sheetPreview');
+  var pv = byId('sheetPreview');
   if (pv) {
     var pctx = pv.getContext('2d');
     if (pctx) { pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.drawImage(canvas, 0, 0); }
@@ -1910,8 +1916,8 @@ function renderSheet() {
    配置してから、既存の AndroidPrint ブリッジ（なければブラウザ印刷）を呼ぶ。 */
 function doPrint() {
   drawSheetCanvas();
-  var canvas = document.getElementById('sheetCanvas');
-  var img = document.getElementById('printImg');
+  var canvas = byId('sheetCanvas');
+  var img = byId('printImg');
   function go() {
     if (bridgeHas(window.AndroidPrint, 'printSheet')) {
       window.AndroidPrint.printSheet();
@@ -1980,7 +1986,7 @@ function sanitizeFileName(name) {
    WebView 環境でダウンロードが効かない場合は印刷にフォールバックする。 */
 function saveSheetImage() {
   drawSheetCanvas();
-  var canvas = document.getElementById('sheetCanvas');
+  var canvas = byId('sheetCanvas');
   if (!canvas) return;
   function download(href) {
     var a = document.createElement('a');
@@ -2100,7 +2106,7 @@ function sheetJpegBytes(canvas, cb) {
    （PDF保存とPDF共有で共用）。作成できなければ知らせて何もしない */
 function withSheetPdfBlob(cb) {
   drawSheetCanvas();
-  var canvas = document.getElementById('sheetCanvas');
+  var canvas = byId('sheetCanvas');
   if (!canvas) return;
   var fileName = sheetPdfFileName();
   sheetJpegBytes(canvas, function (bytes) {
@@ -2148,7 +2154,7 @@ function shareSheetPdf() {
 }
 function shareSheetImage() {
   drawSheetCanvas();
-  var canvas = document.getElementById('sheetCanvas');
+  var canvas = byId('sheetCanvas');
   if (!canvas) return;
   if (typeof canvas.toBlob === 'function') {
     canvas.toBlob(function (blob) {
@@ -2160,7 +2166,7 @@ function shareSheetImage() {
   }
 }
 /* 保存・共有ボタン（シート下部）を data-act で振り分ける */
-document.getElementById('tab-sheet').addEventListener('click', function (e) {
+onId('tab-sheet', 'click', function (e) {
   var b = e.target.closest('button[data-act]');
   if (!b) return;
   var act = b.dataset.act;
@@ -2176,8 +2182,8 @@ document.getElementById('tab-sheet').addEventListener('click', function (e) {
 var sheetZoom = 1;
 var sheetFit = false;
 function applySheetZoom() {
-  var c = document.getElementById('sheetCanvas');
-  var l = document.getElementById('zoomLabel');
+  var c = byId('sheetCanvas');
+  var l = byId('zoomLabel');
   if (sheetFit) {
     var sc = c ? c.parentElement : null;
     if (c && sc) {
@@ -2200,19 +2206,19 @@ function applySheetZoom() {
   }
   if (l) l.textContent = Math.round(sheetZoom * 100) + '%';
 }
-document.getElementById('btnZoomIn').addEventListener('click', function () {
+onId('btnZoomIn', 'click', function () {
   if (sheetFit) { sheetFit = false; sheetZoom = 1; }
   sheetZoom = Math.min(3, sheetZoom + 0.5); applySheetZoom();
 });
-document.getElementById('btnZoomOut').addEventListener('click', function () {
+onId('btnZoomOut', 'click', function () {
   if (sheetFit) { sheetFit = false; sheetZoom = 1; }
   sheetZoom = Math.max(1, sheetZoom - 0.5); applySheetZoom();
 });
-document.getElementById('btnZoomFit').addEventListener('click', function () {
+onId('btnZoomFit', 'click', function () {
   sheetFit = true; applySheetZoom();
 });
 window.addEventListener('resize', function () { if (sheetFit) applySheetZoom(); });
-document.getElementById('btnUndo').addEventListener('click', undo);
+onId('btnUndo', 'click', undo);
 /* ---------- れんしゅうモード ----------
    本番データ（STORE_KEY）とは別の保存先を使い、架空のサンプル試合で
    自由に練習できる。子どもや初めてのTOが本番前に触るためのモード。 */
@@ -2257,7 +2263,7 @@ function practiceSeed() {
 /* 保存済みの練習データが旧見本（各チーム10人）のままかどうか */
 function isOldPracticeSeed(st) {
   if (!st || !st.teams) return false;
-  return ['A', 'B'].every(function (t) {
+  return TEAM_KEYS.every(function (t) {
     var ps = (st.teams[t] && st.teams[t].players) || [];
     for (var i = 0; i < 10; i++) {
       if (!ps[i] || ps[i].name !== PRACTICE_POOL[t][i][1]) return false;
@@ -2270,14 +2276,14 @@ function refreshAll() {
 }
 function updatePracticeUI() {
   var p = isPractice();
-  var banner = document.getElementById('practiceBanner');
+  var banner = byId('practiceBanner');
   if (banner) banner.style.display = p ? 'flex' : 'none';
-  var sec = document.getElementById('practiceSection');
+  var sec = byId('practiceSection');
   if (sec) sec.style.display = p ? 'none' : '';
 }
 function stateHasPlayers(st) {
   if (!st || !st.teams) return false;
-  return ['A', 'B'].some(function (t) {
+  return TEAM_KEYS.some(function (t) {
     return (st.teams[t].players || []).some(function (p) {
       return ((p.no || '') + '').trim() || ((p.name || '') + '').trim();
     });
@@ -2304,8 +2310,8 @@ function exitPractice() {
   refreshAll();
   voiceStatus('');
 }
-document.getElementById('btnPractice').addEventListener('click', enterPractice);
-document.getElementById('btnExitPractice').addEventListener('click', exitPractice);
+onId('btnPractice', 'click', enterPractice);
+onId('btnExitPractice', 'click', exitPractice);
 
 /* ---------- 過去の試合（アーカイブ）／試合一覧 ----------
    「新しい試合」を始めるとき、入力済みの試合を自動でここに残す。
@@ -2362,7 +2368,7 @@ function archiveEntries(a) {
   return a.map(function (item, i) { return { i: i, s: archiveSummary(item) }; });
 }
 function renderArchive() {
-  var root = document.getElementById('archiveList');
+  var root = byId('archiveList');
   if (!root) return;
   var a = loadArchive();
   if (!a.length) {
@@ -2380,11 +2386,11 @@ function renderArchive() {
 /* 設定タブの試合一覧：細い行で並べ、検索語と月で絞り込む。
    行のボタンは絞り込み前の元の位置（index）を持つ。 */
 function renderGameList() {
-  var root = document.getElementById('gameList');
+  var root = byId('gameList');
   if (!root) return;
   var a = loadArchive();
-  var monthSel = document.getElementById('gameListMonth');
-  var searchEl = document.getElementById('gameListSearch');
+  var monthSel = byId('gameListMonth');
+  var searchEl = byId('gameListSearch');
   var entries = archiveEntries(a);
   var months = [];
   entries.forEach(function (r) {
@@ -2404,7 +2410,7 @@ function renderGameList() {
     return !q || r.s.search.indexOf(q) >= 0;
   });
   var shown = rows.slice(0, GAME_LIST_DISPLAY_MAX);
-  var countEl = document.getElementById('gameListCount');
+  var countEl = byId('gameListCount');
   if (countEl) {
     countEl.textContent = !a.length
       ? '保存された試合はまだありません。「新しい試合」を始めると、入力済みの試合は自動でここに保存されます。'
@@ -2455,26 +2461,26 @@ function archiveListClick(after) {
     else if (openBtn) openArchivedGame(Number(openBtn.dataset.archOpen), after);
   };
 }
-document.getElementById('archiveList').addEventListener('click', archiveListClick(null));
+onId('archiveList', 'click', archiveListClick(null));
 /* 試合一覧の開閉。開くと設定のほかの項目を隠し、「設定に戻る」で戻る。
    一覧から試合を開いたときも設定の表示に戻す。 */
 function setGameListOpen(open) {
-  var panel = document.getElementById('gameListPanel');
-  var main = document.getElementById('settingsMain');
+  var panel = byId('gameListPanel');
+  var main = byId('settingsMain');
   if (!panel || !main) return;
   panel.style.display = open ? '' : 'none';
   main.style.display = open ? 'none' : '';
   if (open) renderGameList();
   window.scrollTo(0, 0);
 }
-document.getElementById('btnOpenGameList').addEventListener('click', function () { setGameListOpen(true); });
-document.getElementById('btnCloseGameList').addEventListener('click', function () { setGameListOpen(false); });
-document.getElementById('gameList').addEventListener('click',
+onId('btnOpenGameList', 'click', function () { setGameListOpen(true); });
+onId('btnCloseGameList', 'click', function () { setGameListOpen(false); });
+onId('gameList', 'click',
   archiveListClick(function () { setGameListOpen(false); }));
-document.getElementById('gameListSearch').addEventListener('input', renderGameList);
-document.getElementById('gameListMonth').addEventListener('change', renderGameList);
+onId('gameListSearch', 'input', renderGameList);
+onId('gameListMonth', 'change', renderGameList);
 
-document.getElementById('btnNewGame').addEventListener('click', function () {
+onId('btnNewGame', 'click', function () {
   if (!confirm('新しい試合を始めますか？\n入力済みの試合は「過去の試合」に自動で保存されます。')) return;
   archiveCurrent();
   /* 練習モードの「新しい試合」は、空ではなく見本の試合（選手入り）から始める */
@@ -2547,15 +2553,15 @@ window.onBackupError = function (code) {
   if (code === 1) return; /* キャンセル時は何もしない */
   alert('バックアップファイルを開けませんでした。');
 };
-document.getElementById('btnBackupExport').addEventListener('click', exportBackup);
-document.getElementById('btnBackupImport').addEventListener('click', function () {
+onId('btnBackupExport', 'click', exportBackup);
+onId('btnBackupImport', 'click', function () {
   if (bridgeHas(window.AndroidBackup, 'pickBackup')) {
     window.AndroidBackup.pickBackup();
   } else {
-    document.getElementById('backupFileInput').click();
+    byId('backupFileInput').click();
   }
 });
-document.getElementById('backupFileInput').addEventListener('change', function (e) {
+onId('backupFileInput', 'change', function (e) {
   var f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
@@ -2580,8 +2586,8 @@ function runAutoBackup() {
   renderAutoBackupInfo();
 }
 function renderAutoBackupInfo() {
-  var el = document.getElementById('autoBackupInfo');
-  var btn = document.getElementById('btnAutoBackupRestore');
+  var el = byId('autoBackupInfo');
+  var btn = byId('btnAutoBackupRestore');
   if (!el) return;
   var list = loadAutoBackups();
   if (!list.length) {
@@ -2595,10 +2601,10 @@ function renderAutoBackupInfo() {
     '（' + list.length + '件保存）';
   if (btn) btn.disabled = false;
 }
-document.getElementById('btnAutoBackupRestore').addEventListener('click', function () {
+onId('btnAutoBackupRestore', 'click', function () {
   var list = loadAutoBackups();
   if (!list.length) return;
-  var root = document.getElementById('abModalList');
+  var root = byId('abModalList');
   root.innerHTML = list.map(function (p, i) {
     var d = new Date(p.exportedAt);
     var when = isNaN(d.getTime()) ? '日時不明' : d.toLocaleString('ja-JP');
@@ -2612,7 +2618,7 @@ document.getElementById('btnAutoBackupRestore').addEventListener('click', functi
   }).join('');
   showEl('abModal');
 });
-document.getElementById('abModalList').addEventListener('click', function (e) {
+onId('abModalList', 'click', function (e) {
   var b = e.target.closest('button[data-ab]');
   if (!b) return;
   var list = loadAutoBackups();
@@ -2620,7 +2626,7 @@ document.getElementById('abModalList').addEventListener('click', function (e) {
   hideEl('abModal');
   if (p) handleBackupText(JSON.stringify(p));
 });
-document.getElementById('abModalCancel').addEventListener('click', function () {
+onId('abModalCancel', 'click', function () {
   hideEl('abModal');
 });
 renderAutoBackupInfo();
@@ -2634,7 +2640,7 @@ function onOffSetting(key) {
       try { return localStorage.getItem(key) !== 'off'; } catch (e) { return true; }
     },
     bind: function (checkboxId, onChange) {
-      var el = document.getElementById(checkboxId);
+      var el = byId(checkboxId);
       if (!el) return;
       el.checked = setting.enabled();
       el.addEventListener('change', function () {
@@ -2702,7 +2708,7 @@ function applyTheme() {
   }
 }
 (function wireThemeSettings() {
-  var sw = document.getElementById('themeSwatches');
+  var sw = byId('themeSwatches');
   if (!sw) return;
   sw.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('.theme-swatch') : null;
@@ -2764,11 +2770,11 @@ function applyBg() {
              (bgSetting.kind === 'color' && v === bgSetting.color);
     if (on) swatches[i].classList.add('selected'); else swatches[i].classList.remove('selected');
   }
-  var ov = document.getElementById('bgOverlay');
+  var ov = byId('bgOverlay');
   if (ov) ov.value = bgSetting.overlay;
-  var ovv = document.getElementById('bgOverlayVal');
+  var ovv = byId('bgOverlayVal');
   if (ovv) ovv.textContent = bgSetting.overlay + '%';
-  var st = document.getElementById('bgStatus');
+  var st = byId('bgStatus');
   if (st) {
     st.textContent = '現在の背景：' + (bgSetting.kind === 'image' ? '写真（白かぶせ ' + bgSetting.overlay + '%）'
       : bgSetting.kind === 'color' ? '色（' + bgSetting.color + '）' : 'デフォルト');
@@ -2781,7 +2787,7 @@ window.__bgPicked = function (dataUrl) {
   applyBg();
 };
 (function wireBgSettings() {
-  var sw = document.getElementById('bgSwatches');
+  var sw = byId('bgSwatches');
   if (sw) {
     sw.addEventListener('click', function (ev) {
       var btn = ev.target && ev.target.closest ? ev.target.closest('.bg-swatch') : null;
@@ -2796,8 +2802,8 @@ window.__bgPicked = function (dataUrl) {
       applyBg();
     });
   }
-  var pick = document.getElementById('btnBgPick');
-  var fileInput = document.getElementById('bgFileInput');
+  var pick = byId('btnBgPick');
+  var fileInput = byId('bgFileInput');
   if (pick) {
     pick.addEventListener('click', function () {
       if (bridgeHas(window.AndroidBg, 'pickImage')) {
@@ -2828,7 +2834,7 @@ window.__bgPicked = function (dataUrl) {
       img.src = url;
     });
   }
-  var reset = document.getElementById('btnBgReset');
+  var reset = byId('btnBgReset');
   if (reset) {
     reset.addEventListener('click', function () {
       bgSetting = { kind: 'default', color: '', data: '', overlay: 85 };
@@ -2836,13 +2842,13 @@ window.__bgPicked = function (dataUrl) {
       applyBg();
     });
   }
-  var ov = document.getElementById('bgOverlay');
+  var ov = byId('bgOverlay');
   if (ov) {
     ov.addEventListener('input', function () {
       bgSetting.overlay = Math.min(97, Math.max(60, Number(ov.value) || 85));
       if (bgSetting.kind === 'image') { saveBgSetting(); applyBg(); }
       else {
-        var ovv = document.getElementById('bgOverlayVal');
+        var ovv = byId('bgOverlayVal');
         if (ovv) ovv.textContent = bgSetting.overlay + '%';
         saveBgSetting();
       }
@@ -2860,11 +2866,11 @@ function openExternal(url) {
   window.open(url, '_blank');
 }
 (function wireSettingsInfo() {
-  var v = document.getElementById('settingsVersion');
+  var v = byId('settingsVersion');
   if (v) v.textContent = APP_VERSION;
   var links = [['linkHelp', HELP_URL], ['linkPrivacy', PRIVACY_URL], ['linkFeedback', FEEDBACK_URL]];
   links.forEach(function (pair) {
-    var el = document.getElementById(pair[0]);
+    var el = byId(pair[0]);
     if (el) el.addEventListener('click', function () { openExternal(pair[1]); });
   });
 })();
@@ -2889,7 +2895,7 @@ var voiceSessionErrorCode = null; // この聞き取りで最後に起きた認�
 
 var voiceToastTimer = null;
 function voiceStatus(msg, toastText) {
-  var el = document.getElementById('voiceStatus');
+  var el = byId('voiceStatus');
   if (el) el.textContent = msg || '';
   /* 結果も失敗も大きく一瞬表示する（体育館でも見やすく）。
      小さなステータス欄だけでは、記録できなかったときに気づけない。
@@ -2901,7 +2907,7 @@ function voiceStatus(msg, toastText) {
   }
 }
 function showVoiceToast(text) {
-  var t = document.getElementById('voiceToast');
+  var t = byId('voiceToast');
   if (!t) return;
   t.textContent = text;
   t.style.display = 'block';
@@ -2929,11 +2935,11 @@ function setVoiceTeam(t) {
   voiceTeam = t;
   /* 音声の対象チームと記録タブの表示チームは揃える（今どちらのチームを扱っているか迷わないように） */
   if (recordTeam !== t) { recordTeam = t; applyRecordTeam(); }
-  var a = document.getElementById('voiceTeamA');
-  var b = document.getElementById('voiceTeamB');
+  var a = byId('voiceTeamA');
+  var b = byId('voiceTeamB');
   if (a) a.classList.toggle('active', t === 'A');
   if (b) b.classList.toggle('active', t === 'B');
-  var lbl = document.getElementById('voiceTeamLabel');
+  var lbl = byId('voiceTeamLabel');
   if (lbl) lbl.textContent = 'チーム' + t + '（' + teamLabel(t) + '）';
 }
 /* 認識セッションを1回開始する（ブリッジ呼び出しのみ。状態表示は呼び出し側） */
@@ -2972,7 +2978,7 @@ function voiceVibrateRecorded() {
 /* 記録件数（得点＋ファウル＋タイムアウト）。音声で記録が1件入ったかの判定に使う */
 function voiceRecordCount() {
   var n = (S.events || []).length + (S.fouls || []).length;
-  ['A', 'B'].forEach(function (t) {
+  TEAM_KEYS.forEach(function (t) {
     var byQ = (S.timeouts || {})[t] || {};
     Object.keys(byQ).forEach(function (q) { n += (byQ[q] || []).length; });
   });
@@ -3007,7 +3013,7 @@ var VOICE_RESTART_MS = 150;  // 結果・エラー処理の後に再開するま
 var voiceBtnLabel = null;    // ボタンの通常時の表示（復元用）
 
 function setVoiceButtonListening(on) {
-  var btn = document.getElementById('btnVoice');
+  var btn = byId('btnVoice');
   if (!btn) return;
   if (voiceBtnLabel === null) voiceBtnLabel = btn.textContent;
   btn.classList.toggle('listening', on);
@@ -3423,12 +3429,12 @@ window.onVoiceError = function (code) {
 /* 記録タブの音声ボタンはトグル式：タップで聞き取り開始、もう一度
    タップで終了する */
 (function () {
-  var btn = document.getElementById('btnVoice');
+  var btn = byId('btnVoice');
   if (!btn) return;
   btn.addEventListener('click', function () { toggleVoiceSession(); });
 })();
-document.getElementById('voiceTeamA').addEventListener('click', function () { setVoiceTeam('A'); });
-document.getElementById('voiceTeamB').addEventListener('click', function () { setVoiceTeam('B'); });
+onId('voiceTeamA', 'click', function () { setVoiceTeam('A'); });
+onId('voiceTeamB', 'click', function () { setVoiceTeam('B'); });
 /* 各入力欄の横のマイクボタン（dictation）：同じ label / td / row 内の最初の input を入力先にする */
 document.addEventListener('click', function (e) {
   var b = e.target.closest('.mic-btn');
@@ -3641,11 +3647,11 @@ function openOcrSource(team) {
     voiceStatus('メンバー表の取り込みはこの環境では使えません（Androidアプリで開いてください）');
     return;
   }
-  document.getElementById('ocrSourceTitle').textContent =
+  byId('ocrSourceTitle').textContent =
     'メンバー表を取り込む（チーム' + team + '）';
   showEl('ocrSourceModal');
 }
-document.getElementById('ocrCapture').addEventListener('click', function () {
+onId('ocrCapture', 'click', function () {
   hideEl('ocrSourceModal');
   try {
     window.AndroidOcr.capture();
@@ -3653,7 +3659,7 @@ document.getElementById('ocrCapture').addEventListener('click', function () {
     voiceStatus('カメラを起動できませんでした');
   }
 });
-document.getElementById('ocrPick').addEventListener('click', function () {
+onId('ocrPick', 'click', function () {
   hideEl('ocrSourceModal');
   try {
     window.AndroidOcr.pick();
@@ -3661,7 +3667,7 @@ document.getElementById('ocrPick').addEventListener('click', function () {
     voiceStatus('写真の選択を開けませんでした');
   }
 });
-document.getElementById('ocrSourceCancel').addEventListener('click', function () {
+onId('ocrSourceCancel', 'click', function () {
   hideEl('ocrSourceModal');
 });
 
@@ -3680,13 +3686,13 @@ var ocrCropLastTap = null;  // ダブルタップ判定用
 
 function ocrCropClamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 function ocrCropStageBox() {
-  return document.getElementById('ocrCropStage').getBoundingClientRect();
+  return byId('ocrCropStage').getBoundingClientRect();
 }
 function ocrCropPointerCount() { return Object.keys(ocrCropPointers).length; }
 
 /* 拡大・パンの範囲を、写真が表示枠を覆う範囲に収める */
 function clampOcrCropView() {
-  var stage = document.getElementById('ocrCropStage');
+  var stage = byId('ocrCropStage');
   var w = stage.clientWidth, h = stage.clientHeight;
   ocrCropView.scale = ocrCropClamp(ocrCropView.scale, 1, 5);
   if (!w || !h || ocrCropView.scale <= 1) {
@@ -3699,7 +3705,7 @@ function clampOcrCropView() {
 }
 function layoutOcrCropView() {
   clampOcrCropView();
-  var zoom = document.getElementById('ocrCropZoom');
+  var zoom = byId('ocrCropZoom');
   zoom.style.transform = 'translate(' + ocrCropView.tx + 'px,' + ocrCropView.ty +
     'px) scale(' + ocrCropView.scale + ')';
   zoom.style.setProperty('--ocr-zoom', ocrCropView.scale);
@@ -3729,7 +3735,7 @@ function setOcrCropZoom(scale, imageX, imageY, screenX, screenY) {
    中心自体が表示領域外にあった場合など、まだはみ出す分は
    平行移動で収める。座標は画像に対する割合のまま保持する */
 function fitOcrCropRectInView() {
-  var stage = document.getElementById('ocrCropStage');
+  var stage = byId('ocrCropStage');
   var w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
   var scale = ocrCropView.scale;
@@ -3760,7 +3766,7 @@ function fitOcrCropRectInView() {
 /* ＋／−ボタン：選択範囲の中心を基準に、1タップで約1.25倍ずつ
    拡大・縮小する（ピンチが苦手でも細かく調節できるように） */
 function zoomOcrCropBy(factor) {
-  var stage = document.getElementById('ocrCropStage');
+  var stage = byId('ocrCropStage');
   var w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
   var fx = (ocrCropRect.l + ocrCropRect.r) / 2;
@@ -3783,8 +3789,8 @@ window.onOcrImageReady = function (json) {
   ocrCropPointers = {};
   ocrCropPinch = null;
   ocrCropLastTap = null;
-  var img = document.getElementById('ocrCropImg');
-  var stage = document.getElementById('ocrCropStage');
+  var img = byId('ocrCropImg');
+  var stage = byId('ocrCropStage');
   if (data.width > 0 && data.height > 0) {
     stage.style.aspectRatio = data.width + ' / ' + data.height;
   }
@@ -3798,14 +3804,14 @@ window.onOcrImageReady = function (json) {
 /* 割合で保持した範囲を、現在の表示サイズに合わせて枠に反映する。
    枠は拡大用レイヤーの中にあるため、写真・暗転と一緒に拡大／移動する。 */
 function layoutOcrCropRect() {
-  var stage = document.getElementById('ocrCropStage');
-  var img = document.getElementById('ocrCropImg');
+  var stage = byId('ocrCropStage');
+  var img = byId('ocrCropImg');
   if (img.naturalWidth > 0 && img.naturalHeight > 0) {
     stage.style.aspectRatio = img.naturalWidth + ' / ' + img.naturalHeight;
   }
   var w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
-  var rect = document.getElementById('ocrCropRect');
+  var rect = byId('ocrCropRect');
   rect.style.left = (ocrCropRect.l * w) + 'px';
   rect.style.top = (ocrCropRect.t * h) + 'px';
   rect.style.width = ((ocrCropRect.r - ocrCropRect.l) * w) + 'px';
@@ -3816,7 +3822,7 @@ function layoutOcrCropRect() {
 function closeOcrCrop() {
   hideEl('ocrCropModal');
   // プレビュー画像を外してメモリを解放する
-  document.getElementById('ocrCropImg').removeAttribute('src');
+  byId('ocrCropImg').removeAttribute('src');
   ocrCropDrag = null;
   ocrCropPointers = {};
   ocrCropPinch = null;
@@ -3845,7 +3851,7 @@ function ocrCropPinchState() {
   };
 }
 
-var ocrCropStage = document.getElementById('ocrCropStage');
+var ocrCropStage = byId('ocrCropStage');
 ocrCropStage.addEventListener('pointerdown', function (e) {
   var id = e.pointerId === undefined ? 'mouse' : e.pointerId;
   ocrCropPointers[id] = { x: e.clientX, y: e.clientY };
@@ -3979,7 +3985,7 @@ function ocrCropEndPointer(e, cancelled) {
 ocrCropStage.addEventListener('pointerup', function (e) { ocrCropEndPointer(e, false); });
 ocrCropStage.addEventListener('pointercancel', function (e) { ocrCropEndPointer(e, true); });
 window.addEventListener('resize', function () {
-  if (!document.getElementById('ocrCropModal').classList.contains('hidden')) {
+  if (!byId('ocrCropModal').classList.contains('hidden')) {
     layoutOcrCropRect();
   }
 });
@@ -3987,22 +3993,22 @@ window.addEventListener('resize', function () {
 document.querySelector('.ocr-crop-zoom-btns').addEventListener('pointerdown', function (e) {
   e.stopPropagation();
 });
-document.getElementById('ocrCropZoomIn').addEventListener('click', function () {
+onId('ocrCropZoomIn', 'click', function () {
   zoomOcrCropBy(1.25);
 });
-document.getElementById('ocrCropZoomOut').addEventListener('click', function () {
+onId('ocrCropZoomOut', 'click', function () {
   zoomOcrCropBy(1 / 1.25);
 });
 /* スコアシートの写真向け：上半分／下半分（片方のチームの選手表）の下ごしらえ */
-document.getElementById('ocrCropTop').addEventListener('click', function () {
+onId('ocrCropTop', 'click', function () {
   ocrCropRect = { l: 0.03, t: 0.02, r: 0.97, b: 0.50 };
   layoutOcrCropRect();
 });
-document.getElementById('ocrCropBottom').addEventListener('click', function () {
+onId('ocrCropBottom', 'click', function () {
   ocrCropRect = { l: 0.03, t: 0.50, r: 0.97, b: 0.98 };
   layoutOcrCropRect();
 });
-document.getElementById('ocrCropRun').addEventListener('click', function () {
+onId('ocrCropRun', 'click', function () {
   var r = ocrCropRect;
   closeOcrCrop();
   voiceStatus('メンバー表を読み取っています…');
@@ -4012,7 +4018,7 @@ document.getElementById('ocrCropRun').addEventListener('click', function () {
     voiceStatus('読み取りを開始できませんでした');
   }
 });
-document.getElementById('ocrCropFull').addEventListener('click', function () {
+onId('ocrCropFull', 'click', function () {
   closeOcrCrop();
   voiceStatus('メンバー表を読み取っています…');
   try {
@@ -4021,7 +4027,7 @@ document.getElementById('ocrCropFull').addEventListener('click', function () {
     voiceStatus('読み取りを開始できませんでした');
   }
 });
-document.getElementById('ocrCropCancel').addEventListener('click', function () {
+onId('ocrCropCancel', 'click', function () {
   closeOcrCrop();
   try { window.AndroidOcr.cancelImage(); } catch (e) { /* 失敗しても戻る */ }
   // 写真を選ぶ前の画面（撮影／選択）に戻る
@@ -4037,43 +4043,43 @@ function ocrRowHtml(r) {
 }
 function setOcrTeam(t) {
   ocrTeam = t;
-  document.getElementById('ocrTeamA').classList.toggle('active', t === 'A');
-  document.getElementById('ocrTeamB').classList.toggle('active', t === 'B');
+  byId('ocrTeamA').classList.toggle('active', t === 'A');
+  byId('ocrTeamB').classList.toggle('active', t === 'B');
   var nm = S.teams[t].name;
-  document.getElementById('ocrTeamName').textContent = nm ? '（' + nm + '）' : '';
+  byId('ocrTeamName').textContent = nm ? '（' + nm + '）' : '';
 }
-document.getElementById('ocrTeamA').addEventListener('click', function () { setOcrTeam('A'); });
-document.getElementById('ocrTeamB').addEventListener('click', function () { setOcrTeam('B'); });
+onId('ocrTeamA', 'click', function () { setOcrTeam('A'); });
+onId('ocrTeamB', 'click', function () { setOcrTeam('B'); });
 
 function openOcrModal(rows) {
   showEl('ocrEdit');
   hideEl('ocrDone');
-  document.getElementById('ocrRows').innerHTML = rows.map(ocrRowHtml).join('');
-  var rawWrap = document.getElementById('ocrRawWrap');
+  byId('ocrRows').innerHTML = rows.map(ocrRowHtml).join('');
+  var rawWrap = byId('ocrRawWrap');
   if (ocrRawTexts.length) {
     rawWrap.classList.remove('hidden');
-    document.getElementById('ocrRaw').textContent = ocrRawTexts.join('\n');
+    byId('ocrRaw').textContent = ocrRawTexts.join('\n');
   } else {
     rawWrap.classList.add('hidden');
-    document.getElementById('ocrRaw').textContent = '';
+    byId('ocrRaw').textContent = '';
   }
   setOcrTeam(ocrTeam);
   showEl('ocrModal');
 }
-document.getElementById('ocrRows').addEventListener('click', function (e) {
+onId('ocrRows', 'click', function (e) {
   var b = e.target.closest('.o-del');
   if (!b) return;
   var row = b.closest('.ocr-row');
   if (row) row.remove();
 });
-document.getElementById('ocrAddRow').addEventListener('click', function () {
-  document.getElementById('ocrRows').insertAdjacentHTML(
+onId('ocrAddRow', 'click', function () {
+  byId('ocrRows').insertAdjacentHTML(
     'beforeend', ocrRowHtml({ no: '', name: '', license: '' }));
 });
-document.getElementById('ocrCancel').addEventListener('click', function () {
+onId('ocrCancel', 'click', function () {
   hideEl('ocrModal');
 });
-document.getElementById('ocrApply').addEventListener('click', function () {
+onId('ocrApply', 'click', function () {
   var rows = [];
   document.querySelectorAll('#ocrRows .ocr-row').forEach(function (rowEl) {
     var no = rowEl.querySelector('.o-no').value.trim();
@@ -4107,7 +4113,7 @@ document.getElementById('ocrApply').addEventListener('click', function () {
 function showOcrDone(team, count) {
   hideEl('ocrEdit');
   showEl('ocrDone');
-  document.getElementById('ocrDoneMsg').textContent =
+  byId('ocrDoneMsg').textContent =
     'チーム' + team + 'に ' + count + ' 人を登録しました。続けてQ1の先発メンバー（5人）を選べます。';
 }
 function closeOcrDone() {
@@ -4115,8 +4121,8 @@ function closeOcrDone() {
   showEl('ocrEdit');
   hideEl('ocrDone');
 }
-document.getElementById('ocrDoneClose').addEventListener('click', closeOcrDone);
-document.getElementById('ocrGoLineup').addEventListener('click', function () {
+onId('ocrDoneClose', 'click', closeOcrDone);
+onId('ocrGoLineup', 'click', function () {
   closeOcrDone();
   var recBtn = document.querySelector('#tabs button[data-tab="record"]');
   if (recBtn) recBtn.click();
@@ -4159,7 +4165,7 @@ window.onOcrError = function (code, detail) {
    起動直後は表紙を見せ、約1秒で左へ開くアニメーションで外す。
    タップすればすぐ開く。演出だけなので、初期化はこの下で通常どおり進む。 */
 (function binderIntro() {
-  var cover = document.getElementById('binderCover');
+  var cover = byId('binderCover');
   if (!cover) return;
   /* バージョン表記は index.html の #binderVersion に静的に書いてある。
      以前はここで差し込んでいたが、app.js は form_b64 群の後で実行されるため
@@ -4243,7 +4249,7 @@ function checkForUpdate() {
 }
 
 function showUpdateBanner(info) {
-  if (document.getElementById('updateBanner')) return;
+  if (byId('updateBanner')) return;
   var bar = document.createElement('div');
   bar.id = 'updateBanner';
   bar.className = 'update-banner noprint';
@@ -4269,7 +4275,7 @@ function showUpdateBanner(info) {
   bar.appendChild(msg);
   bar.appendChild(btn);
   bar.appendChild(close);
-  var header = document.getElementById('appbar');
+  var header = byId('appbar');
   if (header && header.parentNode) header.parentNode.insertBefore(bar, header.nextSibling);
   else if (document.body) document.body.insertBefore(bar, document.body.firstChild);
 }
