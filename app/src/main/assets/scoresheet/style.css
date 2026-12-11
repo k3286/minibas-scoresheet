@@ -162,6 +162,11 @@ table.roster input.lic { text-align: center; }
 .dock-btns button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; font-size: 14px; }
 .dock-btns button.play.on { background: #33691e; color: #fff; }
 .dock-btns button.dock-close { background: #eceff1; color: #555; min-width: 40px; }
+.dock-unmark-row { margin-top: 6px; text-align: right; }
+.dock-unmark {
+  background: #fff; color: #c62828; border: 1px solid #ef9a9a; border-radius: 8px;
+  padding: 8px 12px; font-size: 13px; font-weight: bold; min-height: 40px; cursor: pointer;
+}
 
 /* れんしゅうモード */
 .practice-banner {
@@ -486,6 +491,9 @@ button.practice-open {
 .pick-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 50vh; overflow-y: auto; }
 .pick-item { text-align: left; padding: 11px 12px; border: 1px solid #999; background: #fff; border-radius: 8px; font-size: 15px; }
 .pick-item .pick-sub { display: block; font-size: 12px; color: #666; margin-top: 2px; }
+/* 交代相手の選択：タップしやすい高さにする（一般用と同じ） */
+#subModal .pick-item { min-height: 44px; }
+#subModalAdd { border: 1px solid #999; background: #fff; border-radius: 8px; font-size: 14px; }
 #btnLineup {
   background: #33691e; color: #fff; border: none; border-radius: 8px;
   padding: 11px 16px; font-size: 15px; font-weight: bold;

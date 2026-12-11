@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.94';
-var APP_VERSION_CODE = 98;
+var APP_VERSION = '1.95';
+var APP_VERSION_CODE = 99;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -59,6 +59,8 @@ function showEl(id) { byId(id).classList.remove('hidden'); }
 function hideEl(id) { byId(id).classList.add('hidden'); }
 /* 両チームのキー（A/B の並びは全体でこの順に統一する） */
 var TEAM_KEYS = ['A', 'B'];
+/* クォーターのキー（出場印・出場中の記録で共通） */
+var QUARTER_KEYS = ['1', '2', '3', '4', 'OT'];
 /* 2桁ゼロ埋め（日付・時刻の組み立て用） */
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 /* 状態データ（JSON 化できるものだけ）のディープコピー */
@@ -85,7 +87,7 @@ function defaultState() {
     quarter: '1',
     events: [],        // {team, idx, no, pts, q} 得点イベント（時系列）
     fouls: [],         // {team, who: 選手index | 'coach' | 'acoach', type, q}
-    participation: { A: {}, B: {} }, // idx -> { q: 's'(先発/) | 'i'(途中\) }
+    participation: { A: {}, B: {} }, // idx -> { q: 's'(先発/) | 'i'(途中\), on: { q: 出場中か } }
     timeouts: { A: {}, B: {} },      // q -> [経過分]（公式の書き方。各Qに1回まで）
     toSeq: { A: {}, B: {} },         // timeouts と同じ形で、入力順(seq)を並行保持
     seqNext: 1,                      // 次に割り当てる入力順(seq)
@@ -614,28 +616,44 @@ function registeredList(t) {
   return S.teams[t].players.map(function (p, i) { return { p: p, i: i }; })
     .filter(function (x) { return x.p.no !== '' || x.p.name !== ''; });
 }
+/* 出場まわりは2つに分けて持つ（v1.95で分離。一般用v1.63と同じ考え方。
+   以前は出場印だけで兼ねていたため、交代で外すとそのQの出場印まで消えた）：
+   - participation[idx][q] … そのQの出場印（'s'＝先発／、'i'＝途中出場＼）。
+     シート描画と「Q3までに10人」の数え方の元。一度付いたら交代で外しても消さない
+   - participation[idx].on[q] … そのQでいまコートに出ているか（出場中表示・人数）。
+     未設定の旧データは「そのQに出場印あり＝出場中」とみなす */
+function partMark(t, idx) { return S.participation[t][idx] || {}; }
 /* その選手がこの試合で1つでも出場マークを持っているか */
 function playerHasPlayed(t, idx) {
-  var m = S.participation[t][idx];
-  return !!(m && Object.keys(m).length > 0);
+  var m = partMark(t, idx);
+  return QUARTER_KEYS.some(function (q) { return !!m[q]; });
 }
 /* そのQにそのチームの出場マークが1つでもあるか */
 function quarterHasMarks(t, q) {
   var part = S.participation[t] || {};
   return Object.keys(part).some(function (idx) { return !!(part[idx] && part[idx][q]); });
 }
-/* そのQにそのチームで出場マークのある人数（＝コート上の人数の目安） */
-function quarterMarkCount(t, q) {
-  var part = S.participation[t] || {};
-  return Object.keys(part).filter(function (idx) { return !!(part[idx] && part[idx][q]); }).length;
+/* いま（そのQで）コートに出ているか */
+function isOnCourt(t, idx, q) {
+  q = q || S.quarter;
+  var m = partMark(t, idx);
+  if (m.on && typeof m.on[q] === 'boolean') return m.on[q];
+  return !!m[q];
 }
-/* 得点・ファウル記録時の自動出場マークを付けてよいか。
+/* 出場中（そのQでコートに出ている）人数 */
+function onCourtCount(t, q) {
+  return registeredList(t).filter(function (x) { return isOnCourt(t, x.i, q); }).length;
+}
+/* 出場中選手の一覧 [{p, i}]（交代相手の選択表示に使う） */
+function onCourtList(t, q) {
+  return registeredList(t).filter(function (x) { return isOnCourt(t, x.i, q); });
+}
+/* 得点・ファウル記録時の自動出場を付けてよいか。
    出場中が5人未満のときだけ自動で入れ、5人以上いるときは勝手に増やさない
    （交代で入る選手は「出場」ボタン／出場メンバー選択で明示的に付ける） */
 function canAutoMarkPlayed(t, idx) {
-  var part = S.participation[t][idx];
-  if (part && part[S.quarter]) return true; /* 既に出場中ならそのまま */
-  return quarterMarkCount(t, S.quarter) < 5;
+  if (isOnCourt(t, idx)) return true; /* 既に出場中ならそのまま */
+  return onCourtCount(t) < 5;
 }
 /* ミニバスの出場ルールの進捗表示（表示のみ。記録はブロックしない）
    登録10人以上なら「Q3終了時点で10人の出場が必要」として残り人数を出す */
@@ -799,8 +817,14 @@ onId('lineupOk', 'click', function () {
       if (sel.indexOf(x.i) >= 0) {
         if (!part) part = S.participation[t][x.i] = {};
         part[q] = 's';
+        if (!part.on) part.on = {};
+        part.on[q] = true;
       } else if (part && part[q] === 's') {
+        /* 先発の選び直しで外れた選手は先発印と出場中を外す。
+           途中出場（'i'）の記録と出場中はこの画面では変更しない */
         delete part[q];
+        if (!part.on) part.on = {};
+        part.on[q] = false;
       }
       /* 途中出場（'i'）の記録はこの画面では変更しない */
     });
@@ -884,9 +908,15 @@ function renderRecordDock() {
     selectedPlayer = null;
     selHtml = '<div class="dock-hint">選手をタップすると、ここに得点・ファウルのボタンが出ます</div>';
   } else {
-    var t = sel.team, i = sel.idx, q = S.quarter;
-    var part = (S.participation[t][i] || {})[q];
-    var playLabel = part === 's' ? '／先発' : (part === 'i' ? '＼途中' : '出場');
+    var t = sel.team, i = sel.idx;
+    var part = isOnCourt(t, i);
+    var playLabel = part ? '出場中' : '出場';
+    var mark = (S.participation[t][i] || {})[S.quarter];
+    /* 間違えて出場にした選手の訂正用：このQの出場印を取り消して未出場に戻す */
+    var unmarkHtml = mark
+      ? '<div class="dock-unmark-row"><button type="button" class="dock-unmark" data-act="unmark" data-team="' + t + '" data-idx="' + i + '">' +
+        qLabel(S.quarter) + 'の出場印を取り消す（未出場に戻す）</button></div>'
+      : '';
     selHtml = '<div class="dock-player dock-' + t.toLowerCase() + '">' +
       '<span class="dock-who"><span class="dock-team">' + esc(teamLabel(t)) + '</span>' +
       '<span class="dock-no">' + esc(selPlayer.no || '―') + '</span>' +
@@ -898,7 +928,7 @@ function renderRecordDock() {
       (S.game.use3pt ? '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="3">+3</button>' : '') +
       '<button type="button" class="foul" data-act="foul" data-team="' + t + '" data-idx="' + i + '">F</button>' +
       '<button type="button" class="dock-close" data-act="deselect" aria-label="選択を解除">×</button>' +
-      '</span></div>';
+      '</span></div>' + unmarkHtml;
   }
   dock.innerHTML = lastHtml + selHtml;
 }
@@ -936,11 +966,12 @@ function updateTfBar() {
    タップで選択し、ドックに操作ボタンが出る */
 function playerCardHtml(t, x, q) {
   var p = x.p, i = x.i;
-  var part = (S.participation[t][i] || {})[q];
+  var mark = (S.participation[t][i] || {})[q];
+  var part = isOnCourt(t, i, q);
   var fc = playerFouls(t, i).length;
   var selected = selectedPlayer && selectedPlayer.team === t && selectedPlayer.idx === i;
-  var status = part === 's' ? '<span class="pstatus on">出場中 ／</span>'
-    : (part === 'i' ? '<span class="pstatus on">出場中 ＼</span>' : '');
+  var status = part ? '<span class="pstatus on">出場中 ' + (mark === 'i' ? '＼' : '／') + '</span>'
+    : (mark ? '<span class="pstatus">出場済み ' + (mark === 'i' ? '＼' : '／') + '</span>' : '');
   return '<button type="button" class="player-card' +
     (selected ? ' selected' : '') + (part ? ' playing' : '') +
     (fc >= 5 ? ' out' : (fc === 4 ? ' warn4' : '')) +
@@ -953,6 +984,21 @@ function playerCardHtml(t, x, q) {
     '</button>';
 }
 
+/* 記録タブの表示順：出場中の選手を先に、その中では背番号順。
+   表示だけの並び替えで、選手データ・シート描画・修正画面の順序は変えない */
+function recordDisplayList(t, q) {
+  return registeredList(t).slice().sort(function (a, b) {
+    var onA = isOnCourt(t, a.i, q) ? 0 : 1;
+    var onB = isOnCourt(t, b.i, q) ? 0 : 1;
+    if (onA !== onB) return onA - onB;
+    var noA = parseInt(a.p.no, 10), noB = parseInt(b.p.no, 10);
+    if (isNaN(noA) && isNaN(noB)) return a.i - b.i;
+    if (isNaN(noA)) return 1;
+    if (isNaN(noB)) return -1;
+    return (noA - noB) || (a.i - b.i);
+  });
+}
+
 /* チームパネル1つ分（見出し・スコア・タイムアウト/コーチF・選手カード一覧） */
 function teamPanelHtml(t, q) {
   var team = S.teams[t];
@@ -960,7 +1006,7 @@ function teamPanelHtml(t, q) {
   var chips = tos.map(function (m, i) {
     return '<span class="chip">' + q + ' ' + m + '分<b data-act="delto" data-team="' + t + '" data-i="' + i + '">×</b></span>';
   }).join('');
-  var registered = registeredList(t);
+  var registered = recordDisplayList(t, q);
   var partStatus = participationStatusText(t);
   var cards = registered.length === 0
     ? '<p class="hint">「選手登録」タブで選手を登録してください。</p>'
@@ -1010,12 +1056,100 @@ function confirmOutPlayer(team, idx) {
   return confirm((p.no ? p.no + '番 ' : '') + (p.name || 'この選手') +
     ' は5ファウルで退場しています。\nこのまま記録しますか？');
 }
+/* 選手をコートに出す／外す（そのQの出場中）。出すとき、そのQの出場印が
+   まだ無ければ付ける（先発がまだ5人そろっておらず記録も始まっていない
+   うちは先発／、それ以外は途中出場＼。markType 指定時はそれを使う）。
+   外しても出場印と名前は残る */
+function setOnCourt(team, idx, on, markType) {
+  var q = S.quarter;
+  var part = S.participation[team][idx] || (S.participation[team][idx] = {});
+  if (!part.on) part.on = {};
+  part.on[q] = !!on;
+  if (on && !part[q]) {
+    if (markType) part[q] = markType;
+    else {
+      var starters = registeredList(team).filter(function (x) {
+        return (S.participation[team][x.i] || {})[q] === 's';
+      }).length;
+      var started = S.events.some(function (e) { return e.q === q; }) ||
+        S.fouls.some(function (f) { return f.q === q; });
+      part[q] = (starters < 5 && !started) ? 's' : 'i';
+    }
+  }
+}
+/* 出場／出場中の付け外し。交代で外してもそのQの出場印と名前は残る。
+   出場中が既に5人いるときに新しい選手を出そうとしたら、誰と交代するか
+   （外す選手）を選ぶ表示を出す。退場選手を戻すときは確認する */
+function togglePlayerIn(team, idx) {
+  if (isOnCourt(team, idx)) {
+    snapshot();
+    setOnCourt(team, idx, false);
+    saveRenderRecordSheet();
+    return;
+  }
+  if (!confirmOutPlayer(team, idx)) return;
+  if (onCourtCount(team) >= 5) { openSubPicker(team, idx); return; }
+  snapshot();
+  setOnCourt(team, idx, true);
+  saveRenderRecordSheet();
+}
+
+/* 間違えて出場にした選手の訂正：このQの出場印と出場中を取り消して未出場に戻す。
+   他のQの出場印は変えない。「元に戻す」で戻せるよう snapshot を積む */
+function clearParticipationMark(team, idx) {
+  var q = S.quarter;
+  var part = S.participation[team][idx];
+  if (!part || !part[q]) return;
+  if (!confirm(playerLabel(team, idx) + ' の' + qLabel(q) +
+      'の出場印を取り消して、未出場に戻しますか？')) return;
+  snapshot();
+  delete part[q];
+  if (part.on) delete part.on[q];
+  saveRenderRecordSheet();
+}
+
+/* ---------- 交代相手の選択（出場中が5人のとき。一般用と同じ見た目・操作） ---------- */
+var subPick = null;   // { team, idx: 入る選手 } | null
+function openSubPicker(team, idx) {
+  subPick = { team: team, idx: idx };
+  byId('subModalTitle').textContent =
+    playerLabel(team, idx) + ' と交代する選手';
+  byId('subModalHint').textContent =
+    '出場中の選手から、外す選手を選んでください。';
+  byId('subModalList').innerHTML = onCourtList(team).map(function (x) {
+    return '<button type="button" class="pick-item" data-sub-out="' + x.i + '">' +
+      esc(playerLabel(team, x.i)) + ' を外す</button>';
+  }).join('');
+  showEl('subModal');
+}
+function closeSubPicker() {
+  subPick = null;
+  hideEl('subModal');
+}
+/* 交代の確定。outIdx が null なら誰も外さず出場だけ追加する（6人以上も可） */
+function applySubstitution(outIdx) {
+  if (!subPick) return;
+  var team = subPick.team, idx = subPick.idx;
+  snapshot();
+  if (outIdx !== null && outIdx !== undefined) setOnCourt(team, outIdx, false);
+  setOnCourt(team, idx, true);
+  closeSubPicker();
+  saveRenderRecordSheet();
+}
+onId('subModalList', 'click', function (e) {
+  var b = e.target.closest('[data-sub-out]');
+  if (b) applySubstitution(Number(b.dataset.subOut));
+});
+onId('subModalAdd', 'click', function () {
+  applySubstitution(null);
+});
+onId('subModalCancel', 'click', closeSubPicker);
+
 /* 記録した選手は出場扱いにする（未設定なら途中出場の ＼）。
    ただし出場中が既に5人以上いるときは自動では増やさない（記録自体は入る） */
 function markPlayed(team, idx) {
   if (!canAutoMarkPlayed(team, idx)) return;
-  var part = S.participation[team][idx] || (S.participation[team][idx] = {});
-  if (!part[S.quarter]) part[S.quarter] = 'i';
+  setOnCourt(team, idx, true, 'i');
 }
 function addScore(team, idx, pts) {
   if (!confirmOutPlayer(team, idx)) return false;
@@ -1055,14 +1189,9 @@ function handleRecordAction(e) {
   } else if (act === 'score') {
     addScore(t, Number(b.dataset.idx), Number(b.dataset.pts));
   } else if (act === 'play') {
-    var i2 = Number(b.dataset.idx);
-    var curMark = (S.participation[t][i2] || {})[q];
-    if (!curMark && !confirmOutPlayer(t, i2)) return;
-    snapshot();
-    var pr = S.participation[t][i2] || (S.participation[t][i2] = {});
-    pr[q] = !pr[q] ? 's' : (pr[q] === 's' ? 'i' : undefined);
-    if (!pr[q]) delete pr[q];
-    saveRenderRecordSheet();
+    togglePlayerIn(t, Number(b.dataset.idx));
+  } else if (act === 'unmark') {
+    clearParticipationMark(t, Number(b.dataset.idx));
   } else if (act === 'foul') {
     foulTarget = { team: t, who: b.dataset.who !== undefined ? b.dataset.who : Number(b.dataset.idx) };
     openFoulModal();
@@ -1831,7 +1960,7 @@ function drawSheetCanvas() {
       var bBlk = nReg - 1;
       while (bBlk >= 0) {
         var ppBlk = partBlk[bBlk];
-        if (ppBlk && Object.keys(ppBlk).length > 0) break;
+        if (ppBlk && QUARTER_KEYS.some(function (qq) { return !!ppBlk[qq]; })) break;
         bBlk--;
       }
       var blkStart = (nReg - 1 - bBlk >= 2) ? bBlk + 1 : -1;
