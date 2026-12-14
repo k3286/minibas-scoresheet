@@ -40,6 +40,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -80,25 +82,25 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         webView = findViewById(R.id.webView)
-        // targetSdk 35 以降はエッジツーエッジが強制され、WebView がステータスバーや
-        // ナビゲーションバーの下まで描画されてしまう。API 36 ではエッジツーエッジの
-        // オプトアウト属性（windowOptOutEdgeToEdgeEnforcement）が使えないため、
-        // システムバーのインセットをルートビュー（FrameLayout）のパディングとして
-        // 適用し、UI がバーの下に潜らないようにする。エッジツーエッジでない環境では
-        // DecorView がインセットを消費するためパディングは 0 になり、従来どおり動く。
+        // targetSdk 35 以降はエッジツーエッジが強制され、adjustResize も
+        // 効かないため、システムバーとキーボード（IME）のインセットを
+        // ルートビューのパディングとして適用する。キーボード分を含めないと
+        // WebView がキーボードの裏まで広がり、横向き入力時に入力欄が
+        // キーボードに隠れてしまう（v1.96で修正。かんたん動画コーチv42と同じ方式）。
         val rootView = webView.parent as? View
         if (rootView != null) {
-            rootView.setOnApplyWindowInsetsListener { v, insets ->
-                @Suppress("DEPRECATION")
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
                 v.setPadding(
-                    insets.systemWindowInsetLeft,
-                    insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight,
-                    insets.systemWindowInsetBottom
+                    bars.left,
+                    bars.top,
+                    bars.right,
+                    maxOf(bars.bottom, ime.bottom)
                 )
                 insets
             }
-            rootView.requestApplyInsets()
+            ViewCompat.requestApplyInsets(rootView)
         }
         webView.webViewClient = WebViewClient()
         // JavaScript の confirm()/alert() を Android のダイアログで表示する。
@@ -237,8 +239,8 @@ class MainActivity : Activity() {
      * 記録タブのトグル式音声入力に合わせて、停止（stopRecognition）と
      * 振動フィードバック（vibrate）も提供する。
      *
-     * 権限要求はプロジェクトに androidx が無いため、framework の
-     * Activity.requestPermissions（API 23+、minSdk 26 なので問題なし）を使う。
+     * 権限要求は framework の Activity.requestPermissions
+     * （API 23+、minSdk 26 なので問題なし）を使う。
      */
     class VoiceBridge(
         private val context: Context,
