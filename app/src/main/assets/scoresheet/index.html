@@ -108,12 +108,23 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.96</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.97</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
     </div>
   </div>
+</div>
+
+<!-- 初回案内（サンプル試合）のバナー。app.js のガイドが表示・進捗を制御する -->
+<div id="guideBanner" class="guide-banner noprint" style="display:none" role="status">
+  <div class="guide-banner-head">
+    <span class="guide-chip">サンプル試合</span>
+    <span id="guideProgress" class="guide-progress">1 / 5</span>
+    <button type="button" id="btnGuideClose" class="guide-close">閉じる</button>
+  </div>
+  <div id="guideTitle" class="guide-title"></div>
+  <div id="guideBars" class="guide-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
 </div>
 
 <header id="appbar" class="noprint">
@@ -183,7 +194,7 @@
     </div>
     <div id="practiceSection">
       <h2>練習モード</h2>
-      <p class="hint">架空の試合（さくらミニバス対ひまわりミニバス）で、得点やファウルの入力を練習できます。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
+      <p class="hint">架空の試合（さくらミニバス対ひまわりミニバス）で、得点やファウルの入力を練習できます。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。初めて開いたときの案内（サンプル試合「さくら対ひまわり」）も、この練習モードのデータとして保存されます。</p>
       <button id="btnPractice" type="button" class="practice-open">🎓 練習モードで開く</button>
     </div>
     <h2>過去の試合</h2>
@@ -296,6 +307,12 @@
     <p class="hint">過去の試合を細い行の一覧で見返せます（最大200件まで保存、表示は最新20件まで）。検索と月での絞り込みができます。</p>
     <div>
       <button id="btnOpenGameList" type="button" class="btn-line">📋 試合一覧を開く</button>
+    </div>
+    <h2>初回案内・サンプル試合</h2>
+    <p class="hint">初めて開いたときに表示される案内（サンプル試合「さくら対ひまわり」で、選手をタップ→点数→ファウル→タイムアウト→シートの順に練習できます）を、もう一度最初から見ることができます。サンプル試合は練習モード側に保存され、本番のデータとは別です。「サンプル試合を削除」を押すと、練習モードのデータ（進行中の練習試合と過去の練習試合）が消えます。本番のデータは消えません。</p>
+    <div>
+      <button id="btnGuideRestart" type="button" class="btn-line">🎓 初回案内をもう一度見る</button>
+      <button id="btnSampleDelete" type="button" class="btn-line">🗑 サンプル試合を削除</button>
     </div>
     <h2>バックアップ</h2>
     <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・練習モードのデータが全部入ります。書き出したファイルは、Googleドライブなどに置いておくと安心です。</p>

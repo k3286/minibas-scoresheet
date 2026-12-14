@@ -182,6 +182,41 @@ button.practice-open {
   border-radius: 6px; font-size: 15px; font-weight: bold;
 }
 
+/* 初回案内（サンプル試合）バナー：画面上部に張り付き、モーダルより手前に出る。
+   見た目は承認済みモック（オレンジ枠・クリーム地・進捗バー5本）に合わせる */
+.guide-banner {
+  position: sticky; top: 8px; z-index: 70;
+  width: calc(100% - 16px); max-width: 884px; margin: 8px auto;
+  background: #fff7ed; border: 2.5px solid #f97316; border-radius: 18px;
+  padding: 12px 16px 14px; box-shadow: 0 6px 20px rgba(154,52,18,.25);
+}
+.guide-banner-head { display: flex; align-items: center; gap: 10px; }
+.guide-chip {
+  background: #f97316; color: #fff; font-weight: 700; font-size: 13px;
+  padding: 4px 12px; border-radius: 999px; white-space: nowrap;
+}
+.guide-progress { color: #9a3412; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.guide-close {
+  margin-left: auto; color: #9a3412; font-size: 13px; font-family: inherit;
+  border: 1.5px solid #fdba74; border-radius: 999px; padding: 4px 14px;
+  background: #fff; cursor: pointer; white-space: nowrap; min-height: 32px;
+}
+.guide-title {
+  font-size: min(20px, 5.6vw); font-weight: 800; color: #431407;
+  margin: 10px 0 8px; white-space: nowrap; overflow: hidden;
+}
+.guide-title.long { font-size: min(17px, 4.8vw); }
+.guide-bars span {
+  display: inline-block; width: 30px; height: 5px; border-radius: 3px;
+  margin-right: 7px; background: #fed7aa; vertical-align: middle;
+}
+.guide-bars span.on { background: #f97316; }
+/* 案内で「次に操作する場所」を示すオレンジ枠 */
+.guide-highlight {
+  outline: 3.5px solid #f97316 !important; outline-offset: 2.5px;
+  box-shadow: 0 0 0 6px rgba(249,115,22,.22) !important;
+}
+
 /* 音声入力の結果を大きく一瞬表示 */
 .voice-toast {
   position: fixed; top: 108px; left: 50%; transform: translateX(-50%);
@@ -538,7 +573,7 @@ button.practice-open {
 @media print {
   /* 印刷するのは #printRoot（canvas画像のみ、A4いっぱい）だけ。
      #printRoot 自体の表示指定は sheet.css 側にある */
-  #appbar, #tabs, main, .modal, .voice-status { display: none !important; }
+  #appbar, #tabs, main, .modal, .voice-status, .guide-banner, .practice-banner { display: none !important; }
   body { background: #fff; }
 }
 
