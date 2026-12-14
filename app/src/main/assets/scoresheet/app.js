@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.97';
-var APP_VERSION_CODE = 101;
+var APP_VERSION = '1.98';
+var APP_VERSION_CODE = 102;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -62,6 +62,9 @@ function hideEl(id) { byId(id).classList.add('hidden'); }
 var TEAM_KEYS = ['A', 'B'];
 /* クォーターのキー（出場印・出場中の記録で共通） */
 var QUARTER_KEYS = ['1', '2', '3', '4', 'OT'];
+/* クォーターの進行順（延長はシート様式側の '5' 表記でも引けるようにする） */
+var QUARTER_ORDER = { '1': 1, '2': 2, '3': 3, '4': 4, 'OT': 5, '5': 5 };
+function quarterOrder(q) { return QUARTER_ORDER[String(q)] || 0; }
 /* 2桁ゼロ埋め（日付・時刻の組み立て用） */
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 /* 状態データ（JSON 化できるものだけ）のディープコピー */
@@ -175,6 +178,37 @@ function foulsByWho(teamKey) {
 function totalScore(team) {
   return S.events.filter(function (e) { return e.team === team; })
     .reduce(function (a, e) { return a + e.pts; }, 0);
+}
+/* 試合がどこまで進んだか（クォーターの進行順で返す）。
+   現在のクォーターだけでなく、得点・ファウル・タイムアウト・出場印が
+   残っている先のクォーターも「進んだ」とみなす（記録を直すために
+   前のクォーターへ戻っている場合や、過去の試合を開いた場合でも、
+   進んだ先のクォーターが未開始扱いに戻らないようにするため）。
+   試合終了なら少なくとも第4Qまで進んだものとする（延長は、
+   延長に記録があるか現在が延長でなければ未開始のまま）。 */
+function reachedQuarterOrder() {
+  var reached = quarterOrder(S.quarter) || 1;
+  if (S.game && S.game.finished) reached = Math.max(reached, 4);
+  (S.events || []).forEach(function (e) {
+    reached = Math.max(reached, quarterOrder(e.q));
+  });
+  (S.fouls || []).forEach(function (f) {
+    reached = Math.max(reached, quarterOrder(f.q));
+  });
+  TEAM_KEYS.forEach(function (t) {
+    var tos = (S.timeouts && S.timeouts[t]) || {};
+    Object.keys(tos).forEach(function (q) {
+      if ((tos[q] || []).length) reached = Math.max(reached, quarterOrder(q));
+    });
+    var part = (S.participation && S.participation[t]) || {};
+    Object.keys(part).forEach(function (idx) {
+      var marks = part[idx] || {};
+      QUARTER_KEYS.forEach(function (q) {
+        if (marks[q]) reached = Math.max(reached, quarterOrder(q));
+      });
+    });
+  });
+  return reached;
 }
 /* クォーターの長さ（分）。設定は 5/6/8/10 のみ。旧データ（未保存）は 6分として扱う */
 function quarterLen() {
@@ -590,20 +624,19 @@ onId('quarterBtns', 'click', function (e) {
   var changed = S.quarter !== b.dataset.q;
   if (changed) {
     /* 前のQに得点が入っている状態で先のQへ進むときだけ、スコア確認を出す */
-    var ORDER = { '1': 1, '2': 2, '3': 3, '4': 4, 'OT': 5 };
     var cur = S.quarter;
     /* 前へ進むときは、途中の境界も含めて順に出場人数の警告を評価する
        （例：Q2→Q4 のジャンプでも、Q3入り・Q4入りの両方の警告を通す） */
-    if (ORDER[b.dataset.q] > ORDER[cur]) {
+    if (quarterOrder(b.dataset.q) > quarterOrder(cur)) {
       var orderSeq = ['1', '2', '3', '4', 'OT'];
-      for (var k = ORDER[cur] + 1; k <= ORDER[b.dataset.q]; k++) {
+      for (var k = quarterOrder(cur) + 1; k <= quarterOrder(b.dataset.q); k++) {
         var intoQ = orderSeq[k - 1];
         if (intoQ === '3' && !checkLineupBeforeQ3()) return;
         if (intoQ === '4' && !checkLineupBeforeQ4()) return;
       }
     }
     var curHasEvents = S.events.some(function (ev) { return ev.q === cur; });
-    if (ORDER[b.dataset.q] > ORDER[cur] && curHasEvents) {
+    if (quarterOrder(b.dataset.q) > quarterOrder(cur) && curHasEvents) {
       var msg = qLabel(cur) + 'を終了しますか？\n現在のスコア\n' +
         (S.teams.A.name || 'チームA') + ' ' + totalScore('A') + ' - ' + totalScore('B') + ' ' + (S.teams.B.name || 'チームB');
       if (!confirm(msg)) return;
@@ -1797,12 +1830,13 @@ function drawSheetCanvas() {
     qpts[key] = (qpts[key] || 0) + e.pts;
   });
   var dashY = { '1': 429, '2': 481, '3': 533, '4': 585, '5': 637 };
-  var qHasEvent = {};
-  events.forEach(function (e) { qHasEvent[qKey(e.q)] = true; });
+  var reachedQ = reachedQuarterOrder();
   ['1', '2', '3', '4', '5'].forEach(function (qq) {
-    /* そのQにどちらかの得点イベントがある場合だけ描く。
-       0点側も「0」を描き、未記入と見分けがつくようにする */
-    if (!qHasEvent[qq]) return;
+    /* 試合がそのQまで進んでいれば、両チーム無得点でも「0 - 0」と描く
+       （得点イベントの有無だけで判定すると、無得点のQが様式の「-」の
+       まま残り、未記入なのか0点なのか見分けがつかない。v1.98で修正）。
+       まだ始まっていないQは従来どおり様式の「-」のままにする */
+    if (quarterOrder(qq) > reachedQ) return;
     var a = qpts['A|' + qq] || 0;
     var b = qpts['B|' + qq] || 0;
     textR(ctx, 722, dashY[qq], String(a), 44, qColorCanvas(qq), true);
@@ -1952,9 +1986,12 @@ function drawSheetCanvas() {
     if (isQEnd || isFinal) {
       ellipseOutline(ctx, nx + 32, top + 29.5, isFinal ? 26 : 27, isFinal ? 23 : 24, col, isFinal ? 8 : 5);
       var xLo = Math.min(sx, nx), xHi = Math.max(sx, nx) + 64;
-      drawLine(ctx, xLo, top + 52, xHi, top + 52, col, 6);
       if (isFinal) {
-        drawLine(ctx, xLo, top + 43, xHi, top + 43, col, 5);
+        /* 公式記入例：最終得点と選手番号の下に太い横線を2本引く */
+        drawLine(ctx, xLo, top + 43, xHi, top + 43, col, 8);
+        drawLine(ctx, xLo, top + 53, xHi, top + 53, col, 8);
+      } else {
+        drawLine(ctx, xLo, top + 52, xHi, top + 52, col, 6);
       }
     }
   });
@@ -1967,11 +2004,22 @@ function drawSheetCanvas() {
       /* 登録済み選手数 = 名前か背番号のある最後の行 + 1（データ上は15枠ある） */
       var nReg = lastRegisteredCount(team.players);
       var pfoulsC = foulsByWho(tt);
-      /* 1. 名簿の締め: 最終登録選手行の直下に太い横線（表の全幅） */
-      if (nReg > 0 && nReg < rosterSize) {
+      /* 1. 名簿の締め（公式記入例：使わない欄は横線と斜線で区切る）:
+         未登録行の先頭行の中央に横線（ライセンス欄〜出場時限欄）を引き、
+         未登録行全体に斜線を引いて、後から選手を追記できないようにする */
+      if (nReg < rosterSize) {
         var yReg = rowTop0[tt] + nReg * 59;
-        drawLine(ctx, 119, yReg, 1260, yReg, COL_BLACK, 6);
+        drawLine(ctx, 119, yReg + 29, foulX[0], yReg + 29, COL_BLACK, 5);
+        drawLine(ctx, 123, yReg + 4, 1256, rowTop0[tt] + rosterSize * 59 - 4, COL_BLACK, 5);
       }
+      /* 登録の合間にある空行（名前・ライセンス・背番号がすべて空）も、
+         その行全体に斜線を引いて追記できないようにする */
+      team.players.forEach(function (p, idx) {
+        if (idx >= nReg) return;
+        if (trimStr(p.name) || trimStr(p.license) || trimStr(p.no)) return;
+        var topE = rowTop0[tt] + idx * 59;
+        drawLine(ctx, 123, topE + 4, 1256, topE + 55, COL_BLACK, 5);
+      });
       /* 未出場ブロックの範囲を先に求める（項目2と8で使う）:
          登録済みで出場記録が1つもない選手が、表の下端に続く範囲 */
       var partBlk = S.participation[tt] || {};
@@ -1993,14 +2041,6 @@ function drawSheetCanvas() {
           drawLine(ctx, foulX[cntF] + 4, cyF, 1256, cyF, COL_BLACK, 5);
         }
       }
-      /* 3. 未登録行のファウル欄: 全体に斜線1本。
-         向きは公式記入例どおり左上→右下（項目8の未出場ブロックと同じ向き。
-         旧コードは右上がりで逆だった。2026-11-26 公式記入例で確認して修正） */
-      if (nReg > 0 && nReg < rosterSize) {
-        var uy0 = rowTop0[tt] + nReg * 59;
-        var uy1 = rowTop0[tt] + rosterSize * 59;
-        drawLine(ctx, foulX[0] + 4, uy0 + 4, foulX[5] - 4, uy1 - 4, COL_BLACK, 5);
-      }
       /* 8. 未出場の選手の斜線: 登録済みで出場記録が1つもない選手が表の下端に
          2人以上続く場合、その範囲のファウル欄に斜線1本（実物の締め方）。
          斜線はファウル欄の左端（x=975）から引く。1人だけの場合は引かない
@@ -2009,9 +2049,28 @@ function drawSheetCanvas() {
         var y0Blk = rowTop0[tt] + blkStart * 59;
         var y1Blk = rowTop0[tt] + nReg * 59;
         drawLine(ctx, foulX[0], y0Blk + 2, 1260, y1Blk - 2, COL_BLACK, 5);
-        /* あわせてブロック先頭行の出場時限セル（①〜④）の中央に横線1本。
-           2行目以降には引かない（実物の締め方、写真2枚目で確認） */
-        drawLine(ctx, partX[0], y0Blk + 29, foulX[0], y0Blk + 29, COL_BLACK, 5);
+      }
+      /* 8b. 出場時限欄の締め（公式記入例：使わない欄は横線と斜線で区切る）:
+         一度も出場しなかった選手は①〜④の中央に横線、出場した選手は
+         出場しなかったクォーターの欄（連続する範囲）に斜線を引く */
+      for (var ip = 0; ip < nReg; ip++) {
+        var marksP = partBlk[ip] || {};
+        var playedQs = ['1', '2', '3', '4'].filter(function (qq) { return !!marksP[qq]; });
+        var topP = rowTop0[tt] + ip * 59;
+        if (!playedQs.length) {
+          drawLine(ctx, partX[0], topP + 29, foulX[0], topP + 29, COL_BLACK, 5);
+        } else {
+          var runStart = -1;
+          for (var qi2 = 0; qi2 <= 4; qi2++) {
+            var unused = qi2 < 4 && !marksP[String(qi2 + 1)];
+            if (unused && runStart < 0) runStart = qi2;
+            if (!unused && runStart >= 0) {
+              drawLine(ctx, partX[runStart] + 4, topP + 4,
+                partX[qi2 - 1] + 53, topP + 55, COL_BLACK, 5);
+              runStart = -1;
+            }
+          }
+        }
       }
       /* 4. コーチ・Aコーチ行のファウル欄: 記録済みファウルの次のセルから右端まで横線（選手と同じ） */
       [[coachTop[tt], 'coach'], [acoachTop[tt], 'acoach']].forEach(function (ctC) {
@@ -2048,19 +2107,26 @@ function drawSheetCanvas() {
         }
       });
     });
-    /* 7. ランニングスコア: チームごとに、最終得点のあるグループで、最終得点の直下から
-       そのチームの2セル幅を通ってグループ下端まで斜線1本（実物の締め方） */
+    /* 7. ランニングスコア: 公式記入例どおり、残りの未使用の数字すべてに
+       斜線を引く。最終得点のあるグループでは最終得点の直下から、
+       まだ到達していないグループでは上端から、そのチームの2セル幅を
+       通ってグループ下端まで斜線を引く（最初のグループだけに引いて
+       残りを空欄にしない。v1.98で修正） */
     TEAM_KEYS.forEach(function (tt) {
       var tot = totals[tt];
-      if (tot <= 0 || tot > 120) return;
-      var gT = Math.floor((tot - 1) / 40);
-      var rT = (tot - 1) % 40;
-      if (rT >= 39) return;
-      var baseT = groupBase[gT];
-      var x0T = tt === 'A' ? baseT : baseT + 128;
-      var x1T = tt === 'A' ? baseT + 128 : baseT + 256;
-      var y0T = 847 + (rT + 1) * 59;
-      drawLine(ctx, x0T + 2, y0T + 2, x1T - 2, 3205, COL_BLACK, 5);
+      if (tot > 120) return;
+      groupBase.forEach(function (baseT, gT) {
+        var groupStart = gT * 40;        /* このグループの最初の数字-1 */
+        var startRow;
+        if (tot <= groupStart) startRow = 0;
+        else if (tot < groupStart + 40) startRow = tot - groupStart;
+        else return;                     /* このグループは使い切っている */
+        if (startRow >= 40) return;
+        var x0T = tt === 'A' ? baseT : baseT + 128;
+        var x1T = tt === 'A' ? baseT + 128 : baseT + 256;
+        var y0T = 847 + startRow * 59;
+        drawLine(ctx, x0T + 2, y0T + 2, x1T - 2, 3205, COL_BLACK, 5);
+      });
     });
   }
 
@@ -2159,80 +2225,137 @@ function doPrint() {
    base64 で渡し、SAF（ACTION_CREATE_DOCUMENT）で端末へ保存する。
    ブリッジが無い環境（PC ブラウザ等）では Blob + ダウンロードリンク。 */
 function androidSaveAvailable() { return bridgeHas(window.AndroidSave, 'saveFile'); }
+/* Blob を base64 文字列にする。失敗したら cb(null, 理由) で理由も渡す
+   （保存・共有で共通。理由が無いと「保存に失敗しました」だけになり、
+   どこで失敗したか分からなくなるため） */
 function blobToBase64(blob, cb) {
+  if (!blob || !blob.size) { cb(null, '保存するデータが空でした'); return; }
   var reader = new FileReader();
   reader.onload = function () {
-    var s = String(reader.result || '');
-    var i = s.indexOf(',');
-    cb(i >= 0 ? s.slice(i + 1) : s);
+    var str = String(reader.result || '');
+    var i = str.indexOf(',');
+    var b64 = i >= 0 ? str.slice(i + 1) : '';
+    if (b64) cb(b64);
+    else cb(null, '保存するデータの読み取りに失敗しました');
   };
-  reader.onerror = function () { cb(null); };
-  reader.readAsDataURL(blob);
+  reader.onerror = function () { cb(null, '保存するデータの読み取りに失敗しました'); };
+  try {
+    reader.readAsDataURL(blob);
+  } catch (e) {
+    cb(null, '保存するデータの読み取りに失敗しました');
+  }
 }
-/* blob をファイルとして保存する（ブリッジ優先、無ければダウンロード） */
+/* Android 側（SaveBridge）からの保存結果の通知先。
+   成否と失敗理由を残しておく（表示自体は Android 側の Toast が担う） */
+window.onSaveResult = function (ok, reason) {
+  window.__lastSaveResult = { ok: !!ok, reason: reason || '' };
+};
+/* blob をファイルとして保存する（ブリッジ優先、無ければダウンロード）。
+   ブリッジへ渡す前の失敗は onError(理由) で知らせる。ブリッジへ渡した後の
+   失敗（保存先への書き込み等）は Android 側が理由つきで知らせる */
 function saveBlobAsFile(blob, fileName, mimeType, onError) {
+  function fail(reason) { if (onError) onError(reason); }
+  if (!blob || !blob.size) { fail('保存するデータが空でした'); return; }
   if (androidSaveAvailable()) {
-    blobToBase64(blob, function (b64) {
-      if (b64) {
+    blobToBase64(blob, function (b64, reason) {
+      if (!b64) { fail(reason || '保存するデータの読み取りに失敗しました'); return; }
+      try {
         window.AndroidSave.saveFile(b64, fileName, mimeType);
-      } else if (onError) {
-        onError();
+      } catch (e) {
+        fail('保存の画面を開けませんでした');
       }
     });
     return;
   }
-  var url = URL.createObjectURL(blob);
-  var a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  if (a.parentNode) a.parentNode.removeChild(a);
-  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  try {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    if (a.parentNode) a.parentNode.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  } catch (e) {
+    fail('ダウンロードを開始できませんでした');
+  }
 }
 /* ファイル名に使えない文字を取り除く */
 function sanitizeFileName(name) {
   return String(name).replace(/[\\\/:*?"<>|]/g, '').replace(/[\u0000-\u001f]/g, '').trim();
 }
+/* シート保存・共有のファイル名（画像・PDF・共有で共通）。
+   後で見つけやすいよう「日付_大会名_チームA対チームB_スコアシート_時刻」
+   の形にする（例：2026-12-14_サンプル大会_さくら対ひまわり_スコアシート_103015.png）。
+   時刻（時分秒）を付けるので、同じ試合を何度保存しても同名で衝突しない。
+   日付は試合日、無ければ今日。大会名・チーム名が空の部分は省く。
+   長すぎる名前は切り詰め、ファイル名に使えない文字は取り除く */
+function sheetFileName(ext) {
+  var now = new Date();
+  var game = (S && S.game) || {};
+  var date = trimStr(game.date) ||
+    (now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()));
+  function part(v, maxLen) {
+    var t = sanitizeFileName(trimStr(v)).replace(/\s+/g, '');
+    return t.length > maxLen ? t.slice(0, maxLen) : t;
+  }
+  var tournament = part(game.tournament, 30);
+  var teamA = part(S && S.teams && S.teams.A && S.teams.A.name, 20);
+  var teamB = part(S && S.teams && S.teams.B && S.teams.B.name, 20);
+  var vs = (teamA || teamB) ? ((teamA || 'チームA') + '対' + (teamB || 'チームB')) : '';
+  var time = pad2(now.getHours()) + pad2(now.getMinutes()) + pad2(now.getSeconds());
+  var parts = [date, tournament, vs, 'スコアシート', time].filter(function (x) { return !!x; });
+  return sanitizeFileName(parts.join('_')) + '.' + ext;
+}
 
-/* ---------- 画像として保存 ----------
+/* ---------- 画像として保存・共有 ----------
    Android アプリ内では保存ブリッジ経由で端末に保存する。
    ブリッジが無い環境では canvas.toBlob → ダウンロードリンク方式。
-   WebView 環境でダウンロードが効かない場合は印刷にフォールバックする。 */
-function saveSheetImage() {
+   PNG の作成に失敗したら、理由を表示して何もしない
+   （以前は印刷へフォールバックしていたが、印刷ボタン撤去後の
+   画面では突然印刷が始まる形になるため、理由表示に統一した） */
+function withSheetPngBlob(cb) {
   drawSheetCanvas();
   var canvas = byId('sheetCanvas');
-  if (!canvas) return;
-  function download(href) {
-    var a = document.createElement('a');
-    a.href = href;
-    a.download = 'scoresheet.png';
-    document.body.appendChild(a);
-    a.click();
-    if (a.parentNode) a.parentNode.removeChild(a);
+  if (!canvas) { alert('画像の作成に失敗しました（シートが表示されていません）。'); return; }
+  function fromDataUrl() {
+    try {
+      var url = canvas.toDataURL('image/png');
+      var b64 = url.slice(url.indexOf(',') + 1);
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (!bytes.length) throw new Error('empty');
+      cb(new Blob([bytes], { type: 'image/png' }));
+    } catch (e) {
+      alert('画像の作成に失敗しました（シート画像を取り出せませんでした）。');
+    }
   }
   if (typeof canvas.toBlob === 'function') {
-    canvas.toBlob(function (blob) {
-      if (!blob) {
-        try { download(canvas.toDataURL('image/png')); } catch (e) { doPrint(); }
-        return;
-      }
-      /* ブリッジ保存・ダウンロードの振り分けは saveBlobAsFile が担う */
-      saveBlobAsFile(blob, 'scoresheet.png', 'image/png', doPrint);
-    }, 'image/png');
+    try {
+      canvas.toBlob(function (blob) {
+        if (blob && blob.size) cb(blob);
+        else fromDataUrl();
+      }, 'image/png');
+    } catch (e) {
+      fromDataUrl();
+    }
   } else {
-    try { download(canvas.toDataURL('image/png')); } catch (e) { doPrint(); }
+    fromDataUrl();
   }
+}
+function saveSheetImage() {
+  withSheetPngBlob(function (blob) {
+    saveBlobAsFile(blob, sheetFileName('png'), 'image/png', function (reason) {
+      alert('画像の保存に失敗しました（' + (reason || '理由不明') + '）。');
+    });
+  });
 }
 
 /* ---------- PDFで保存 ----------
    シート canvas の JPEG を、外部ライブラリなしの最小構成 PDF
    （A4 1ページ、画像を全面配置）に包んで保存する。 */
-function sheetPdfFileName() {
-  var d = (S && S.game) ? String(S.game.date || '') : '';
-  var name = d ? 'スコアシート_' + d + '.pdf' : 'スコアシート.pdf';
-  return sanitizeFileName(name) || 'スコアシート.pdf';
-}
+function sheetPdfFileName() { return sheetFileName('pdf'); }
 
 /* JPEG バイト列から A4 1ページの PDF（Uint8Array）を組み立てる */
 function buildSheetPdf(jpegBytes, imgW, imgH) {
@@ -2332,8 +2455,8 @@ function withSheetPdfBlob(cb) {
 }
 function saveSheetPdf() {
   withSheetPdfBlob(function (blob, fileName) {
-    saveBlobAsFile(blob, fileName, 'application/pdf', function () {
-      alert('PDFの保存に失敗しました。');
+    saveBlobAsFile(blob, fileName, 'application/pdf', function (reason) {
+      alert('PDFの保存に失敗しました（' + (reason || '理由不明') + '）。');
     });
   });
 }
@@ -2346,10 +2469,18 @@ function saveSheetPdf() {
    Web Share API が使えるときだけ使う。 */
 function androidShareAvailable() { return bridgeHas(window.AndroidShare, 'shareFile'); }
 function shareBlobAsFile(blob, fileName, mimeType) {
+  if (!blob || !blob.size) { alert('共有の準備に失敗しました（共有するデータが空でした）。'); return; }
   if (androidShareAvailable()) {
-    blobToBase64(blob, function (b64) {
-      if (b64) window.AndroidShare.shareFile(b64, fileName, mimeType);
-      else alert('共有の準備に失敗しました。');
+    blobToBase64(blob, function (b64, reason) {
+      if (!b64) {
+        alert('共有の準備に失敗しました（' + (reason || '理由不明') + '）。');
+        return;
+      }
+      try {
+        window.AndroidShare.shareFile(b64, fileName, mimeType);
+      } catch (e) {
+        alert('共有の画面を開けませんでした。');
+      }
     });
     return;
   }
@@ -2368,17 +2499,9 @@ function shareSheetPdf() {
   });
 }
 function shareSheetImage() {
-  drawSheetCanvas();
-  var canvas = byId('sheetCanvas');
-  if (!canvas) return;
-  if (typeof canvas.toBlob === 'function') {
-    canvas.toBlob(function (blob) {
-      if (!blob) { alert('画像の作成に失敗しました。'); return; }
-      shareBlobAsFile(blob, 'scoresheet.png', 'image/png');
-    }, 'image/png');
-  } else {
-    alert('画像の作成に失敗しました。');
-  }
+  withSheetPngBlob(function (blob) {
+    shareBlobAsFile(blob, sheetFileName('png'), 'image/png');
+  });
 }
 /* 保存・共有ボタン（シート下部）を data-act で振り分ける */
 onId('tab-sheet', 'click', function (e) {
@@ -2476,14 +2599,15 @@ function seedState(game, teamA, teamB) {
 }
 function practiceSeed() {
   return seedState(
-    { tournament: '練習カップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '', use3pt: false, finished: false, qLen: 6 },
+    { tournament: '練習カップ', date: '', time: '10:00', venue: 'みどり小学校', gameNo: '1', endTime: '', crewChief: '高橋 健', umpire: '田中 修', scorer: '伊藤 葵', timer: '渡辺 拓也', aScorer: '山本 凛', shotClock: '中村 大輔', use3pt: false, finished: false, qLen: 6 },
     { name: 'さくらミニバス', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: practicePlayers('A') },
     { name: 'ひまわりミニバス', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: practicePlayers('B') }
   );
 }
 /* 初回案内のサンプル試合（さくら対ひまわり、各6人・Q1先発5人入り）。
    練習モードの保存先に置くので、本番データとは混ざらない。
-   試合情報の審判はアプリの表記（クルーチーフ／アンパイア）で見本を入れる */
+   役員欄（クルーチーフ／アンパイア／スコアラー／タイマー／
+   A・スコアラー／ショットクロックオペレーター）は全部、架空の見本を入れる */
 var SAMPLE_PLAYERS = {
   A: ['あかり', 'はな', 'ゆきの', 'あおい', 'ひなた', 'つむぎ'],
   B: ['ももか', 'りん', 'さつき', 'かえで', 'すみれ', 'あんず']
@@ -2497,9 +2621,9 @@ function samplePlayers(t) {
 }
 function sampleSeed() {
   var s = seedState(
-    { tournament: 'サンプル大会', date: '', time: '10:00', venue: 'みどり小学校体育館', gameNo: '1', endTime: '', crewChief: '高橋 健', umpire: '田中 修', scorer: '', timer: '', aScorer: '', shotClock: '', use3pt: false, finished: false, qLen: 6 },
-    { name: 'さくら', color: '白', coach: { name: '', license: '' }, acoach: { name: '', license: '' }, players: samplePlayers('A') },
-    { name: 'ひまわり', color: '青', coach: { name: '', license: '' }, acoach: { name: '', license: '' }, players: samplePlayers('B') }
+    { tournament: 'サンプル大会', date: '', time: '10:00', venue: 'みどり小学校体育館', gameNo: '1', endTime: '', crewChief: '高橋 健', umpire: '田中 修', scorer: '伊藤 葵', timer: '渡辺 拓也', aScorer: '山本 凛', shotClock: '中村 大輔', use3pt: false, finished: false, qLen: 6 },
+    { name: 'さくら', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: samplePlayers('A') },
+    { name: 'ひまわり', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: samplePlayers('B') }
   );
   TEAM_KEYS.forEach(function (t) {
     for (var i = 0; i < 5; i++) s.participation[t][i] = { '1': 's', on: { '1': true } };
@@ -2899,8 +3023,8 @@ function buildBackupPayload() {
 function exportBackup() {
   var payload = buildBackupPayload();
   var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-  saveBlobAsFile(blob, 'minibas-scoresheet-backup-' + backupStamp() + '.json', 'application/json', function () {
-    alert('バックアップの書き出しに失敗しました。');
+  saveBlobAsFile(blob, 'minibas-scoresheet-backup-' + backupStamp() + '.json', 'application/json', function (reason) {
+    alert('バックアップの書き出しに失敗しました（' + (reason || '理由不明') + '）。');
   });
 }
 function backupSummary(payload) {

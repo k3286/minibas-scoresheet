@@ -3,6 +3,7 @@ package jp.k3286.minibasscoresheet
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -390,11 +391,17 @@ class MainActivity : Activity() {
 
     /**
      * JavaScript 側の window.AndroidSave.saveFile(base64, fileName, mimeType) から呼ばれ、
-     * base64 のバイト列を保持して ACTION_CREATE_DOCUMENT（SAF）を起動し、
-     * ユーザーが選んだ保存先へ書き込むためのブリッジ。
-     * WebView には DownloadListener が無いため、画像・PDF の保存はこの経路で行う。
-     * 結果は Toast で知らせ、あわせて window.onSaveResult(true/false) が
-     * JS 側に定義されていればそれも呼ぶ。
+     * ACTION_CREATE_DOCUMENT（SAF）を起動して、ユーザーが選んだ保存先へ
+     * 書き込むためのブリッジ。画像・PDF・バックアップの保存はこの経路で行う。
+     *
+     * 保存待ちのバイト列はメモリではなくキャッシュ領域のファイル
+     * （cacheDir/save-pending/pending.bin）に置き、ファイル名は
+     * SharedPreferences に残す。保存先を選んでいる間に Activity が
+     * 再生成されたりプロセスが落とされたりしても、戻ってきたときに
+     * データが失われて「保存に失敗しました」にならないようにするため
+     * （以前はメモリ保持だけだった。v1.98で修正）。
+     * 結果は理由つき Toast で知らせ、あわせて
+     * window.onSaveResult(ok, reason) も呼ぶ。
      */
     class SaveBridge(
         private val context: Context,
@@ -403,80 +410,151 @@ class MainActivity : Activity() {
         companion object {
             // VoiceBridge の REQUEST_RECORD_AUDIO(1001) と衝突しない値
             const val REQUEST_CREATE_DOCUMENT = 1002
+            private const val PREFS_NAME = "save-pending"
+            private const val KEY_NAME = "fileName"
+            private const val KEY_MIME = "mimeType"
         }
 
-        private var pendingBytes: ByteArray? = null
-        private var pendingName: String = ""
+        private fun pendingFile(): File =
+            File(File(context.cacheDir, "save-pending"), "pending.bin")
+
+        private fun prefs() =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        private fun pendingName(): String = prefs().getString(KEY_NAME, "") ?: ""
+
+        private fun clearPending() {
+            try { pendingFile().delete() } catch (e: Exception) { /* 消せなくても次回上書きされる */ }
+            prefs().edit().remove(KEY_NAME).remove(KEY_MIME).commit()
+        }
 
         @JavascriptInterface
         fun saveFile(base64Data: String, fileName: String, mimeType: String) {
             val activity = context as? Activity ?: return
+            val safeName = fileName.replace(Regex("[/\\\\]"), "_").trim()
+                .ifEmpty { "scoresheet" }
+            val safeMime = mimeType.trim().ifEmpty { "*/*" }
             val bytes = try {
+                if (base64Data.isBlank()) throw IllegalArgumentException("empty")
                 Base64.decode(base64Data, Base64.DEFAULT)
-            } catch (e: IllegalArgumentException) {
-                notifyResult(false, true)
+            } catch (e: Exception) {
+                notifyResult(false, true, "保存するデータの読み取りに失敗しました")
                 return
             }
-            pendingBytes = bytes
-            pendingName = fileName
+            if (bytes.isEmpty()) {
+                notifyResult(false, true, "保存するデータが空でした")
+                return
+            }
+            // 保存先選択中に Activity 再生成・プロセス終了が起きても
+            // 失われないよう、先にファイルへ退避してから画面を開く
+            try {
+                val file = pendingFile()
+                file.parentFile?.mkdirs()
+                file.writeBytes(bytes)
+                check(file.length() == bytes.size.toLong()) { "size mismatch" }
+                prefs().edit()
+                    .putString(KEY_NAME, safeName)
+                    .putString(KEY_MIME, safeMime)
+                    .commit()
+            } catch (e: Exception) {
+                clearPending()
+                notifyResult(false, true, "保存の準備に失敗しました（${errorTag(e)}）")
+                return
+            }
             // startActivityForResult はメインスレッドから呼ぶ
             activity.runOnUiThread {
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = mimeType
-                    putExtra(Intent.EXTRA_TITLE, fileName)
+                    type = safeMime
+                    putExtra(Intent.EXTRA_TITLE, safeName)
                 }
                 try {
                     activity.startActivityForResult(intent, REQUEST_CREATE_DOCUMENT)
                 } catch (e: Exception) {
-                    pendingBytes = null
-                    notifyResult(false, true)
+                    clearPending()
+                    notifyResult(false, true, "保存先を選ぶ画面を開けませんでした（${errorTag(e)}）")
                 }
             }
         }
 
         /** ACTION_CREATE_DOCUMENT の結果を受け取り、選択された Uri へ書き込む */
         fun handleCreateDocumentResult(resultCode: Int, data: Intent?) {
-            val bytes = pendingBytes
-            pendingBytes = null
             val uri = data?.data
+            val name = pendingName()
             if (resultCode != Activity.RESULT_OK) {
                 // ユーザーが保存先の選択をキャンセルした場合は Toast を出さない
-                notifyResult(false, false)
+                clearPending()
+                notifyResult(false, false, "キャンセルされました", name)
                 return
             }
-            if (bytes == null || uri == null) {
-                notifyResult(false, true)
+            if (uri == null) {
+                clearPending()
+                notifyResult(false, true, "保存先が選ばれませんでした", name)
                 return
             }
             // 書き込みはバックグラウンドスレッドで行う
             Thread {
-                var ok = false
                 try {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(bytes)
-                        out.flush()
-                        ok = true
+                    val file = pendingFile()
+                    if (!file.exists() || file.length() == 0L) {
+                        throw IllegalStateException("pending data missing")
                     }
+                    val bytes = file.readBytes()
+                    writeToUri(uri, bytes)
                 } catch (e: Exception) {
-                    ok = false
+                    clearPending()
+                    notifyResult(false, true, "保存先へ書き込めませんでした（${errorTag(e)}）", name)
+                    return@Thread
                 }
-                notifyResult(ok, true)
+                clearPending()
+                notifyResult(true, true, null, name)
             }.start()
         }
 
-        private fun notifyResult(ok: Boolean, showToast: Boolean) {
+        /** Uri へ全バイトを書き込む。"wt"（切り詰めて書く）を優先し、
+         *  対応していない保存先では通常モードで一度だけやり直す */
+        private fun writeToUri(uri: Uri, bytes: ByteArray) {
+            val resolver = context.contentResolver
+            val out = try {
+                resolver.openOutputStream(uri, "wt")
+            } catch (e: IllegalArgumentException) {
+                resolver.openOutputStream(uri)
+            } ?: throw IllegalStateException("output stream is null")
+            out.use {
+                it.write(bytes)
+                it.flush()
+            }
+        }
+
+        private fun errorTag(e: Exception): String {
+            val msg = (e.message ?: "").take(60)
+            return if (msg.isEmpty()) e.javaClass.simpleName
+            else e.javaClass.simpleName + ": " + msg
+        }
+
+        private fun notifyResult(
+            ok: Boolean,
+            showToast: Boolean,
+            reason: String?,
+            name: String = pendingName()
+        ) {
             val activity = context as? Activity ?: return
             activity.runOnUiThread {
                 if (showToast) {
                     val msg = if (ok) {
-                        if (pendingName.isNotEmpty()) "保存しました：$pendingName" else "保存しました"
+                        if (name.isNotEmpty()) "保存しました：$name" else "保存しました"
                     } else {
-                        "保存に失敗しました"
+                        "保存に失敗しました（${reason ?: "理由不明"}）"
                     }
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context, msg,
+                        if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                    ).show()
                 }
-                notifyJs(context, webView, "onSaveResult", ok.toString())
+                notifyJs(
+                    context, webView, "onSaveResult",
+                    ok.toString() + ", " + JSONObject.quote(reason ?: "")
+                )
             }
         }
     }
@@ -651,47 +729,70 @@ class MainActivity : Activity() {
      * JavaScript 側の window.AndroidShare.shareFile(base64, fileName, mimeType) から呼ばれ、
      * 受け取ったファイルをキャッシュ領域に置いて FileProvider 経由で
      * ACTION_SEND の共有シートを開くブリッジ（LINE などへ直接送るため）。
-     * ファイルは共有専用の一時置き場（cacheDir/share）に書き、外部へは
-     * 共有先アプリにだけ一時的な読み取り権限を渡す。
+     * ファイルは共有専用の一時置き場（cacheDir/share/<時刻>/）に書き、
+     * 外部へは共有先アプリにだけ一時的な読み取り権限を渡す。
+     * 前回の共有先がまだ読んでいる最中に同名ファイルを上書きしないよう、
+     * 共有のたびに別のフォルダへ置く。失敗したら理由つきで知らせる。
      */
     class ShareBridge(private val context: Context) {
         @JavascriptInterface
         fun shareFile(base64Data: String, fileName: String, mimeType: String) {
             val activity = context as? Activity ?: return
+            val safeName = fileName.replace(Regex("[/\\\\]"), "_").trim()
+                .ifEmpty { "scoresheet" }
+            val safeMime = mimeType.trim().ifEmpty { "*/*" }
             val bytes = try {
+                if (base64Data.isBlank()) throw IllegalArgumentException("empty")
                 Base64.decode(base64Data, Base64.DEFAULT)
-            } catch (e: IllegalArgumentException) {
+            } catch (e: Exception) {
+                toast(activity, "共有の準備に失敗しました（共有するデータの読み取りに失敗しました）")
+                return
+            }
+            if (bytes.isEmpty()) {
+                toast(activity, "共有の準備に失敗しました（共有するデータが空でした）")
                 return
             }
             // ファイル書き込みはバックグラウンドスレッドで行う
             Thread {
                 try {
-                    val dir = File(context.cacheDir, "share")
-                    if (!dir.exists()) dir.mkdirs()
-                    val safeName = fileName.replace(Regex("[/\\\\]"), "_")
+                    val dir = File(
+                        File(context.cacheDir, "share"),
+                        System.currentTimeMillis().toString()
+                    )
+                    dir.mkdirs()
                     val file = File(dir, safeName)
                     file.writeBytes(bytes)
+                    check(file.length() == bytes.size.toLong()) { "size mismatch" }
                     val uri = FileProvider.getUriForFile(
                         context, context.packageName + ".fileprovider", file
                     )
                     activity.runOnUiThread {
                         val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = mimeType
+                            type = safeMime
                             putExtra(Intent.EXTRA_STREAM, uri)
+                            // 共有先が Uri を読めるよう、権限フラグと ClipData の両方で渡す
+                            clipData = ClipData.newRawUri(safeName, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         try {
                             activity.startActivity(Intent.createChooser(intent, "共有"))
                         } catch (e: Exception) {
-                            Toast.makeText(context, "共有できるアプリが見つかりませんでした", Toast.LENGTH_SHORT).show()
+                            toast(
+                                activity,
+                                "共有できるアプリが見つかりませんでした（${e.javaClass.simpleName}）"
+                            )
                         }
                     }
                 } catch (e: Exception) {
-                    activity.runOnUiThread {
-                        Toast.makeText(context, "共有の準備に失敗しました", Toast.LENGTH_SHORT).show()
-                    }
+                    toast(activity, "共有の準備に失敗しました（${e.javaClass.simpleName}）")
                 }
             }.start()
+        }
+
+        private fun toast(activity: Activity, msg: String) {
+            activity.runOnUiThread {
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
