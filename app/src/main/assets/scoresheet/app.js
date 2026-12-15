@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.98';
-var APP_VERSION_CODE = 102;
+var APP_VERSION = '1.99';
+var APP_VERSION_CODE = 104;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -233,6 +233,19 @@ function recordBadgesHtml(t, i, fc) {
   return badges ? '<span class="pbadges">' + badges + '</span>' : '';
 }
 
+
+/* ---------- バナー広告の表示制御 ----------
+   広告は試合情報タブと設定タブ（試合一覧画面含む）の下部だけに出す。
+   記録・修正・スコアシート・選手登録タブでは隠す（誤タップ防止）。
+   ネイティブ側の枠を AndroidAd ブリッジで切り替える。ブラウザでは何もしない。 */
+var adsRemoved = false; /* 広告削除の購入済みか（ネイティブが通知） */
+function updateBannerVisibility(tabName) {
+  var visible = !adsRemoved && (tabName === 'info' || tabName === 'settings');
+  if (window.AndroidAd && window.AndroidAd.setBannerVisible) {
+    try { window.AndroidAd.setBannerVisible(visible); } catch (e) { /* 広告の失敗で本体を止めない */ }
+  }
+}
+
 /* ---------- タブ切り替え ---------- */
 function switchTab(name) {
   var b = document.querySelector('#tabs button[data-tab="' + name + '"]');
@@ -244,6 +257,7 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
     b.classList.add('active');
     document.querySelectorAll('.tabpage').forEach(function (p) { p.classList.remove('active'); });
     byId('tab-' + b.dataset.tab).classList.add('active');
+    updateBannerVisibility(b.dataset.tab);
     if (b.dataset.tab === 'sheet') renderSheet();
     if (b.dataset.tab === 'record') renderRecord();
     if (b.dataset.tab === 'fix') renderFix();
@@ -645,6 +659,9 @@ onId('quarterBtns', 'click', function (e) {
     }
   }
   S.quarter = b.dataset.q;
+  /* Qを切り替えたら選手選択を解除する（下ドックも閉じる）。
+     同じQボタンを押したときは選択をそのままにする */
+  if (changed) selectedPlayer = null;
   document.querySelectorAll('#quarterBtns button').forEach(function (x) {
     x.classList.toggle('active', x.dataset.q === S.quarter);
   });
@@ -3192,6 +3209,48 @@ document.addEventListener('visibilitychange', function () {
 });
 screenSetting.bind('chkKeepScreenOn', function () { applyKeepScreenOn(); });
 applyKeepScreenOn();
+
+
+/* ---------- 広告を消す買い切り（アプリ内課金） ----------
+   購入状態はネイティブ側（AndroidBilling）が Google Play に確認し、
+   window.__onAdsRemoved(true/false) で知らせる。購入済みなら全タブで広告を出さない。
+   商品が未登録・ブラウザ表示などでは、ボタンを押しても落ちずに案内を出す。 */
+function renderRemoveAdsState() {
+  var btn = document.getElementById('btnRemoveAds');
+  var st = document.getElementById('removeAdsStatus');
+  if (btn) {
+    btn.disabled = adsRemoved;
+    btn.textContent = adsRemoved ? '✓ 広告は非表示になっています' : '🚫 広告を消す（買い切り）';
+  }
+  if (st && adsRemoved) st.textContent = '購入済みです。広告は表示されません。';
+}
+window.__onAdsRemoved = function (removed) {
+  adsRemoved = !!removed;
+  renderRemoveAdsState();
+  var active = document.querySelector('#tabs button.active');
+  updateBannerVisibility(active ? active.dataset.tab : 'info');
+};
+window.__onRemoveAdsPrice = function (price) {
+  var st = document.getElementById('removeAdsStatus');
+  if (st && !adsRemoved && price) st.textContent = '価格：' + price + '（買い切り・一度だけ）';
+};
+window.__onBillingMessage = function (msg) {
+  var st = document.getElementById('removeAdsStatus');
+  if (st && msg) st.textContent = msg;
+};
+document.getElementById('btnRemoveAds').addEventListener('click', function () {
+  if (window.AndroidBilling && window.AndroidBilling.buyRemoveAds) {
+    try { window.AndroidBilling.buyRemoveAds(); return; } catch (e) { /* 下の案内へ */ }
+  }
+  window.__onBillingMessage('この画面では購入できません。アプリからお試しください。');
+});
+document.getElementById('btnRestorePurchase').addEventListener('click', function () {
+  if (window.AndroidBilling && window.AndroidBilling.restorePurchases) {
+    try { window.AndroidBilling.restorePurchases(); return; } catch (e) { /* 下の案内へ */ }
+  }
+  window.__onBillingMessage('この画面では復元できません。アプリからお試しください。');
+});
+renderRemoveAdsState();
 
 /* ---------- 音声入力の振動 ----------
    聞き取り開始・記録成功・取り消しの合図に振動させる設定（初期値はオン）。
