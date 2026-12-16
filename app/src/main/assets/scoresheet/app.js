@@ -2043,13 +2043,16 @@ function drawSheetCanvas() {
       /* 登録済み選手数 = 名前か背番号のある最後の行 + 1（データ上は15枠ある） */
       var nReg = lastRegisteredCount(team.players);
       var pfoulsC = foulsByWho(tt);
-      /* 1. 名簿の締め（公式記入例：使わない欄は横線と斜線で区切る）:
-         未登録行の先頭行の中央に横線（ライセンス欄〜出場時限欄）を引き、
-         未登録行全体に斜線を引いて、後から選手を追記できないようにする */
+      /* 1. 名簿の締め（実物シートの形）: 未登録行の先頭行の中央に
+         横線（ライセンス欄〜出場時限欄）を引き、その横線の途中
+         （ファウル欄の左端）から斜線を最下行の右端まで引いて、
+         後から選手を追記できないようにする（一般用と同じ形） */
       if (nReg < rosterSize) {
         var yReg = rowTop0[tt] + nReg * 59;
         drawLine(ctx, 119, yReg + 29, foulX[0], yReg + 29, COL_BLACK, 5);
-        drawLine(ctx, 123, yReg + 4, 1256, rowTop0[tt] + rosterSize * 59 - 4, COL_BLACK, 5);
+        if (nReg + 1 < rosterSize) {
+          drawLine(ctx, foulX[0], yReg + 29, 1256, rowTop0[tt] + rosterSize * 59 - 4, COL_BLACK, 5);
+        }
       }
       /* 登録の合間にある空行（名前・ライセンス・背番号がすべて空）も、
          その行全体に斜線を引いて追記できないようにする */
@@ -2089,28 +2092,8 @@ function drawSheetCanvas() {
         var y1Blk = rowTop0[tt] + nReg * 59;
         drawLine(ctx, foulX[0], y0Blk + 2, 1260, y1Blk - 2, COL_BLACK, 5);
       }
-      /* 8b. 出場時限欄の締め（公式記入例：使わない欄は横線と斜線で区切る）:
-         一度も出場しなかった選手は①〜④の中央に横線、出場した選手は
-         出場しなかったクォーターの欄（連続する範囲）に斜線を引く */
-      for (var ip = 0; ip < nReg; ip++) {
-        var marksP = partBlk[ip] || {};
-        var playedQs = ['1', '2', '3', '4'].filter(function (qq) { return !!marksP[qq]; });
-        var topP = rowTop0[tt] + ip * 59;
-        if (!playedQs.length) {
-          drawLine(ctx, partX[0], topP + 29, foulX[0], topP + 29, COL_BLACK, 5);
-        } else {
-          var runStart = -1;
-          for (var qi2 = 0; qi2 <= 4; qi2++) {
-            var unused = qi2 < 4 && !marksP[String(qi2 + 1)];
-            if (unused && runStart < 0) runStart = qi2;
-            if (!unused && runStart >= 0) {
-              drawLine(ctx, partX[runStart] + 4, topP + 4,
-                partX[qi2 - 1] + 53, topP + 55, COL_BLACK, 5);
-              runStart = -1;
-            }
-          }
-        }
-      }
+      /* 出場時限欄は、出場しなかったクォーター（未出場選手を含む）も
+         空欄のままにする（実物シートの記入どおり。横線・斜線は引かない） */
       /* 4. コーチ・Aコーチ行のファウル欄: 記録済みファウルの次のセルから右端まで横線（選手と同じ） */
       [[coachTop[tt], 'coach'], [acoachTop[tt], 'acoach']].forEach(function (ctC) {
         var cntC = Math.min((pfoulsC[ctC[1]] || []).length, 5);
