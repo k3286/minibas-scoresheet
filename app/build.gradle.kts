@@ -11,8 +11,8 @@ android {
         applicationId = "jp.k3286.minibasscoresheet"
         minSdk = 26
         targetSdk = 36
-        versionCode = 105
-        versionName = "2.00"
+        versionCode = 106
+        versionName = "2.01"
     }
 
     buildTypes {

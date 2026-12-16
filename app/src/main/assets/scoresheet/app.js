@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '2.00';
-var APP_VERSION_CODE = 105;
+var APP_VERSION = '2.01';
+var APP_VERSION_CODE = 106;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -2021,12 +2021,14 @@ function drawSheetCanvas() {
     var isQEnd = lastOfQuarter[tt + '|' + qKey(e.q)] === idx;
     var isFinal = !!game.finished && lastEventIdx[tt] === idx;
     if (isQEnd || isFinal) {
-      ellipseOutline(ctx, nx + 32, top + 29.5, isFinal ? 26 : 27, isFinal ? 23 : 24, col, isFinal ? 8 : 5);
+      /* ゲーム終了後の記入は濃色（黒）。最終得点の○と二重線も黒で引く */
+      ellipseOutline(ctx, nx + 32, top + 29.5, isFinal ? 26 : 27, isFinal ? 23 : 24,
+        isFinal ? COL_BLACK : col, isFinal ? 8 : 5);
       var xLo = Math.min(sx, nx), xHi = Math.max(sx, nx) + 64;
       if (isFinal) {
         /* 公式記入例：最終得点と選手番号の下に太い横線を2本引く */
-        drawLine(ctx, xLo, top + 43, xHi, top + 43, col, 8);
-        drawLine(ctx, xLo, top + 53, xHi, top + 53, col, 8);
+        drawLine(ctx, xLo, top + 43, xHi, top + 43, COL_BLACK, 8);
+        drawLine(ctx, xLo, top + 53, xHi, top + 53, COL_BLACK, 8);
       } else {
         drawLine(ctx, xLo, top + 52, xHi, top + 52, col, 6);
       }
@@ -2144,26 +2146,22 @@ function drawSheetCanvas() {
         }
       });
     });
-    /* 7. ランニングスコア: 公式記入例どおり、残りの未使用の数字すべてに
-       斜線を引く。最終得点のあるグループでは最終得点の直下から、
-       まだ到達していないグループでは上端から、そのチームの2セル幅を
-       通ってグループ下端まで斜線を引く（最初のグループだけに引いて
-       残りを空欄にしない。v1.98で修正） */
+    /* 7. ランニングスコア: 公式記入例（兵庫県U12部会TO委員会資料
+       「合計得点を○でかこみ、下に太い2本線をひく。その下の使わなかった
+       わくには斜線(＼)をひく」）どおり、未使用数字が始まるグループ
+       だけに、そのチームの2セル幅を通って最終得点の直下の左端から
+       グループ下端の右端まで太い斜線を引く。それより後のグループは
+       空欄のまま（記入例64-54でも81-120の欄は空欄。一般用も同じ） */
     TEAM_KEYS.forEach(function (tt) {
-      var tot = totals[tt];
-      if (tot > 120) return;
-      groupBase.forEach(function (baseT, gT) {
-        var groupStart = gT * 40;        /* このグループの最初の数字-1 */
-        var startRow;
-        if (tot <= groupStart) startRow = 0;
-        else if (tot < groupStart + 40) startRow = tot - groupStart;
-        else return;                     /* このグループは使い切っている */
-        if (startRow >= 40) return;
-        var x0T = tt === 'A' ? baseT : baseT + 128;
-        var x1T = tt === 'A' ? baseT + 128 : baseT + 256;
-        var y0T = 847 + startRow * 59;
-        drawLine(ctx, x0T + 2, y0T + 2, x1T - 2, 3205, COL_BLACK, 5);
-      });
+      var tot = Math.min(totals[tt], 120);
+      if (tot >= 120) return;
+      var gT = Math.floor(tot / 40);
+      var startRow = tot % 40;
+      var baseT = groupBase[gT];
+      var x0T = tt === 'A' ? baseT : baseT + 128;
+      var x1T = tt === 'A' ? baseT + 128 : baseT + 256;
+      var y0T = 847 + startRow * 59;
+      drawLine(ctx, x0T + 2, y0T + 2, x1T - 2, 3205, COL_BLACK, 6);
     });
   }
 
