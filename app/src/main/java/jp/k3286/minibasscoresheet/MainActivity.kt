@@ -316,9 +316,12 @@ class MainActivity : Activity() {
                         purchases != null
                     ) {
                         purchases.forEach { handlePurchase(it) }
-                    } else if (result.responseCode !=
+                    } else if (result.responseCode ==
                         BillingClient.BillingResponseCode.USER_CANCELED
                     ) {
+                        // キャンセルも知らせる（JS側の処理中表示を終わらせるため）
+                        notifyBillingMessage("購入をキャンセルしました。")
+                    } else {
                         notifyBillingMessage("購入手続きが完了しませんでした。時間をおいてお試しください。")
                     }
                 }
@@ -335,8 +338,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun connectBilling(onReady: () -> Unit) {
-        val client = billingClient ?: return
+    private fun connectBilling(onReady: () -> Unit, onFail: () -> Unit = {}) {
+        val client = billingClient
+        if (client == null) { onFail(); return }
         if (client.isReady) { onReady(); return }
         client.startConnection(object :
             BillingClientStateListener {
@@ -345,7 +349,7 @@ class MainActivity : Activity() {
             ) {
                 if (result.responseCode ==
                     BillingClient.BillingResponseCode.OK
-                ) onReady()
+                ) onReady() else onFail()
             }
             override fun onBillingServiceDisconnected() { /* 次回操作時に再接続 */ }
         })
@@ -432,7 +436,9 @@ class MainActivity : Activity() {
     /** 「広告を消す」ボタンから呼ばれる。商品未登録・接続不可でも落ちない */
     fun buyRemoveAds() {
         if (adsRemoved) { setAdsRemoved(true); return }
-        connectBilling {
+        connectBilling(onFail = {
+            notifyBillingMessage("現在購入できません。時間をおいてお試しください。")
+        }) {
             val client = billingClient
             val product = removeAdsProduct
             if (client == null || product == null) {
@@ -452,7 +458,9 @@ class MainActivity : Activity() {
 
     /** 「購入を復元」ボタンから呼ばれる */
     fun restorePurchases() {
-        connectBilling {
+        connectBilling(onFail = {
+            notifyBillingMessage("購入状態を確認できませんでした。時間をおいてお試しください。")
+        }) {
             queryRemoveAdsState()
             notifyBillingMessage("購入状態を確認しました。")
         }
@@ -923,7 +931,11 @@ class MainActivity : Activity() {
         /** 写真選択の結果を受け取り、縮小して JS へ返す */
         fun handlePickResult(resultCode: Int, data: Intent?) {
             val uri = data?.data
-            if (resultCode != Activity.RESULT_OK || uri == null) return
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                // キャンセルも知らせる（JS側の処理中表示を終わらせるため）
+                notifyJs(context, webView, "__bgPicked", JSONObject.quote(""))
+                return
+            }
             Thread {
                 var dataUrl: String? = null
                 try {
@@ -939,9 +951,8 @@ class MainActivity : Activity() {
                     dataUrl = null
                 }
                 val url = dataUrl
-                if (url != null) {
-                    notifyJs(context, webView, "__bgPicked", JSONObject.quote(url))
-                }
+                // 失敗時も空文字で知らせて処理中表示を終わらせる
+                notifyJs(context, webView, "__bgPicked", JSONObject.quote(url ?: ""))
             }.start()
         }
     }
