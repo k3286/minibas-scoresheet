@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '2.01';
-var APP_VERSION_CODE = 106;
+var APP_VERSION = '2.02';
+var APP_VERSION_CODE = 107;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -3352,7 +3352,11 @@ window.__onAdsRemoved = function (removed) {
 };
 window.__onRemoveAdsPrice = function (price) {
   var st = document.getElementById('removeAdsStatus');
-  if (st && !adsRemoved && price) st.textContent = '価格：' + price + '（買い切り・一度だけ）';
+  /* 復元・購入の結果表示を価格表示で上書きしない */
+  if (st && !adsRemoved && price &&
+      (!st.textContent || st.textContent.indexOf('価格：') === 0)) {
+    st.textContent = '価格：' + price + '（買い切り・一度だけ）';
+  }
 };
 window.__onBillingMessage = function (msg) {
   var st = document.getElementById('removeAdsStatus');
