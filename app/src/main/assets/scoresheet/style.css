@@ -278,6 +278,8 @@ button.practice-open {
 .sheet-actions .sa-group { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 .sheet-actions-bottom { margin-top: 10px; margin-bottom: 2px; }
 .sheet-actions button { background: var(--accent); color: #fff; border: none; padding: 11px 16px; border-radius: 8px; font-size: 15px; font-weight: bold; }
+.sheet-actions button:disabled { opacity: .55; cursor: wait; }
+.sheet-actions button[aria-busy="true"] { opacity: .85; }
 /* シートタブの試合終了まわり（試合情報タブと複置・同期） */
 .sheet-finish {
   display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap;
@@ -519,6 +521,7 @@ button.practice-open {
 /* 白枠ボタンの共通スタイル（バックアップ系も同じ見た目に揃える） */
 .btn-line { padding: 9px 12px; border: 1px solid #37474f; color: #37474f; background: #fff; border-radius: 8px; font-size: 14px; }
 .btn-line:disabled { opacity: .55; }
+button[aria-busy="true"] { opacity: .85; cursor: wait; }
 /* 狭い画面ではルール設定のチェックを縦並びにして、ラベルの中途半端な改行を防ぐ */
 @media (max-width: 600px) {
   .form-grid.checks { grid-template-columns: 1fr; }
