@@ -79,8 +79,8 @@
     <span class="binder-hole"></span>
     <span class="binder-hole"></span>
   </div>
-  <img class="cover-art art-dunk" src="cover_dunk.svg" alt="">
-  <img class="cover-art art-ball" src="cover_ball.svg" alt="">
+  <img class="cover-art art-dunk" data-src="cover_dunk.svg" alt="">
+  <img class="cover-art art-ball" data-src="cover_ball.svg" alt="">
   <svg class="cover-art art-court" viewBox="0 0 300 320" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
     <g stroke="none">
       <rect x="174" y="111" width="116" height="98" fill="rgba(255,255,255,.08)"/>
@@ -101,14 +101,24 @@
       <line x1="266" y1="142" x2="266" y2="178"/>
     </g>
   </svg>
-  <img class="cover-art art-ball-d" src="cover_ball_d.svg" alt="">
-  <img class="cover-art art-tiger" src="cover_tiger.svg" alt="">
-  <img class="cover-art art-crane" src="cover_crane.svg" alt="">
+  <img class="cover-art art-ball-d" data-src="cover_ball_d.svg" alt="">
+  <img class="cover-art art-tiger" data-src="cover_tiger.svg" alt="">
+  <img class="cover-art art-crane" data-src="cover_crane.svg" alt="">
+  <script>
+  /* 表紙の絵柄は抽選で決まった1枚だけ読み込む（残り4枚の画像デコードを起動時にしない） */
+  (function () {
+    var map = { a: 'art-dunk', b: 'art-ball', d: 'art-ball-d', rare: 'art-tiger', crane: 'art-crane' };
+    var cls = map[window.__coverVariant];
+    if (!cls) return;
+    var img = document.querySelector('#binderCover .' + cls);
+    if (img && img.dataset.src) img.src = img.dataset.src;
+  })();
+  </script>
   <div class="binder-main">
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 2.05</div>
+    <div class="binder-version" id="binderVersion">バージョン 2.06</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>

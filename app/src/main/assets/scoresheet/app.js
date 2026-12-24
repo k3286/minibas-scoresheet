@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '2.05';
-var APP_VERSION_CODE = 110;
+var APP_VERSION = '2.06';
+var APP_VERSION_CODE = 111;
 
 var STORE_KEY = 'minibas-scoresheet-v1';
 var PRACTICE_KEY = 'minibas-scoresheet-practice-v1';
@@ -259,7 +259,7 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
     byId('tab-' + b.dataset.tab).classList.add('active');
     updateBannerVisibility(b.dataset.tab);
     if (b.dataset.tab === 'sheet') renderSheet();
-    if (b.dataset.tab === 'record') renderRecord();
+    if (b.dataset.tab === 'record') { renderRecord(); renderSheet(); }
     if (b.dataset.tab === 'fix') renderFix();
     /* タブを切り替えたら先頭から表示する（長いタブの途中位置を引き継がない） */
     window.scrollTo(0, 0);
@@ -1759,9 +1759,12 @@ var formImg = null, formImgLoaded = false;
 (function initFormImage() {
   if (typeof window.FORM_IMAGE_B64 === 'string' && window.FORM_IMAGE_B64) {
     formImg = new Image();
-    formImg.onload = function () { formImgLoaded = true; drawSheetCanvas(); };
-    formImg.onerror = function () { formImgLoaded = false; drawSheetCanvas(); };
+    formImg.onload = function () { formImgLoaded = true; renderSheet(); };
+    formImg.onerror = function () { formImgLoaded = false; renderSheet(); };
     formImg.src = 'data:image/jpeg;base64,' + window.FORM_IMAGE_B64;
+    /* base64 文字列（分割分と結合分で約1MB）は Image へ渡したら保持しない */
+    window.FORM_IMAGE_B64 = null;
+    window.__FORM_B64_PARTS = null;
   }
 })();
 
@@ -2198,46 +2201,39 @@ function drawSheetCanvas() {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  /* タブレット幅では記録タブの横にスコアシートを同時表示する（プレビュー用canvasへ複写） */
-  var pv = byId('sheetPreview');
-  if (pv) {
-    var pctx = pv.getContext('2d');
-    if (pctx) { pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.drawImage(canvas, 0, 0); }
-  }
-}
-
-function renderSheet() {
-  drawSheetCanvas();
-}
-
-/* ---------- 印刷 ----------
-   印刷専用ビュー（#printRoot の img）に canvas の画像を A4 いっぱいに
-   配置してから、既存の AndroidPrint ブリッジ（なければブラウザ印刷）を呼ぶ。 */
-function doPrint() {
-  drawSheetCanvas();
-  var canvas = byId('sheetCanvas');
-  var img = byId('printImg');
-  function go() {
-    if (bridgeHas(window.AndroidPrint, 'printSheet')) {
-      window.AndroidPrint.printSheet();
-    } else {
-      window.print();
+  /* タブレット幅では記録タブの横にスコアシートを同時表示する（プレビュー用canvasへ複写）。
+     プレビューが見えていないときは複写しない（2481x3509 の全面コピーは重い） */
+  if (sheetPreviewVisible()) {
+    var pv = byId('sheetPreview');
+    if (pv) {
+      var pctx = pv.getContext('2d');
+      if (pctx) { pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.drawImage(canvas, 0, 0); }
     }
   }
-  if (!canvas || !img) { go(); return; }
-  var url;
-  try { url = canvas.toDataURL('image/png'); } catch (e) { go(); return; }
-  if (img.getAttribute('src') === url) { go(); return; }
-  var called = false;
-  var timer = setTimeout(function () {
-    if (!called) { called = true; go(); }
-  }, 800);
-  img.onload = function () {
-    if (!called) { called = true; clearTimeout(timer); go(); }
-  };
-  img.src = url;
+  sheetDirty = false;
 }
 
+/* シート描画は 2481x3509 の全面描画で重いため、見えていない間は描かず
+   dirty だけ立てて、見えるようになった時点で描く。
+   見える条件: シートタブ表示中、またはタブレット幅（820px以上）で記録タブ表示中。
+   保存・共有・印刷は drawSheetCanvas() を直接呼ぶので常に最新の絵になる */
+var sheetDirty = true;
+function sheetPreviewVisible() {
+  var rec = byId('tab-record');
+  return !!(rec && rec.classList.contains('active') && window.innerWidth >= 820);
+}
+function sheetVisible() {
+  var sh = byId('tab-sheet');
+  return !!((sh && sh.classList.contains('active')) || sheetPreviewVisible());
+}
+function renderSheet() {
+  if (!sheetVisible()) { sheetDirty = true; return; }
+  drawSheetCanvas();
+}
+/* 画面幅が変わってシートが見えるようになったら、溜まった分を描く */
+window.addEventListener('resize', function () {
+  if (sheetDirty && sheetVisible()) drawSheetCanvas();
+});
 
 /* ---------- 処理中表示と二度押し防止（共通） ----------
    保存・共有、OCR読み取り、バックアップ、購入・復元、更新確認など、
@@ -2982,15 +2978,15 @@ function archiveButtons(i) {
 function archiveEntries(a) {
   return a.map(function (item, i) { return { i: i, s: archiveSummary(item) }; });
 }
-function renderArchive() {
+function renderArchive(a) {
   var root = byId('archiveList');
   if (!root) return;
-  var a = loadArchive();
+  if (!Array.isArray(a)) a = loadArchive();
   if (!a.length) {
     root.innerHTML = '<p class="hint">保存された試合はまだありません。「新しい試合」を始めると、入力済みの試合は自動でここに保存されます。</p>';
     return;
   }
-  var shown = archiveEntries(a).slice(0, ARCHIVE_INFO_DISPLAY_MAX);
+  var shown = archiveEntries(a.slice(0, ARCHIVE_INFO_DISPLAY_MAX));
   root.innerHTML = (a.length > shown.length
     ? '<p class="hint">最新' + shown.length + '件を表示しています（全' + a.length + '件保存）。古い試合は設定タブの「試合一覧」で検索できます。</p>'
     : '') + shown.map(function (r) {
@@ -3000,10 +2996,10 @@ function renderArchive() {
 }
 /* 設定タブの試合一覧：細い行で並べ、検索語と月で絞り込む。
    行のボタンは絞り込み前の元の位置（index）を持つ。 */
-function renderGameList() {
+function renderGameList(a) {
   var root = byId('gameList');
   if (!root) return;
-  var a = loadArchive();
+  if (!Array.isArray(a)) a = loadArchive();
   var monthSel = byId('gameListMonth');
   var searchEl = byId('gameListSearch');
   var entries = archiveEntries(a);
@@ -3047,7 +3043,8 @@ function renderGameList() {
       archiveButtons(r.i) + '</div>';
   }).join('');
 }
-function refreshArchiveViews() { renderArchive(); renderGameList(); }
+/* 過去試合の読み込み（最大200件のJSON解析）は1回だけにして両表示で共有する */
+function refreshArchiveViews() { var a = loadArchive(); renderArchive(a); renderGameList(a); }
 function openArchivedGame(i, after) {
   var a = loadArchive();
   if (!a[i]) return;
