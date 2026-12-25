@@ -118,7 +118,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 2.06</div>
+    <div class="binder-version" id="binderVersion">バージョン 2.07</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -236,6 +236,7 @@
       <p class="hint">両チームの選手が左右に並んでいます。選手をタップすると、画面の下にその選手の得点（1点／2点／3点）・ファウル・出場のボタンが出ます。チームを切り替える必要はありません。</p>
       <p class="hint">直前の記録は、画面の下の「直す」でその場で直せます（選手・点数・種別の変更と削除）。「キャンセル」を押すと直前の記録を取り消します。古い記録は「修正」タブで直せます。</p>
       <p class="hint">「出場メンバーを選ぶ」では、現在のクォーターの先発5人を選ぶ画面を開きます（選び直しもできます）。</p>
+      <p class="hint">延長はOT・OT2（2回目）まで記録できます。各延長は3分で、タイムアウトは各延長に1回ずつです。チームファウルはQ4の続きで数え、出場印はQ1〜Q4のみです。</p>
       <p class="hint">選手は出場中の選手が先に、その中では背番号順に並びます。交代で入る選手は「出場」ボタンを押してください（出場中が5人のときは、交代で外す選手を選ぶ表示が出ます）。外れた選手のそのクォーターの出場印と名前はシートに残ります。間違えて出場にした選手は、その選手を選んで「出場印を取り消す（未出場に戻す）」で訂正できます。得点・ファウルを記録した選手は、出場中が5人未満のときだけ自動で出場扱いになります。</p>
     </div>
     <div class="quarter-bar">
@@ -246,6 +247,7 @@
         <button type="button" data-q="3">Q3</button>
         <button type="button" data-q="4">Q4</button>
         <button type="button" data-q="OT">OT</button>
+        <button type="button" data-q="OT2">OT2</button>
       </div>
       <span id="use3ptState" class="use3pt-state"></span>
     </div>

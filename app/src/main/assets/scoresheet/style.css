@@ -525,6 +525,10 @@ button[aria-busy="true"] { opacity: .85; cursor: wait; }
 /* 狭い画面ではルール設定のチェックを縦並びにして、ラベルの中途半端な改行を防ぐ */
 @media (max-width: 600px) {
   .form-grid.checks { grid-template-columns: 1fr; }
+  /* Q1〜Q4・OT・OT2 の6ボタンを360px幅でも1行に収める */
+  .qbtns button { padding: 8px 10px; margin-right: 3px; }
+  /* 延長時の「OT2（Q4〜続き） チームファウル」は折り返して見切れさせない */
+  .tf-chip .tf-label { white-space: normal; }
 }
 .pick-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 50vh; overflow-y: auto; }
 .pick-item { text-align: left; padding: 11px 12px; border: 1px solid #999; background: #fff; border-radius: 8px; font-size: 15px; }
